@@ -15,6 +15,8 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import java.time.LocalDate
+import java.time.ZoneId
 
 class BlockerService : Service() {
     private val handler = Handler(Looper.getMainLooper())
@@ -45,7 +47,10 @@ class BlockerService : Service() {
         super.onCreate()
         store = Store(this)
         usage = Usage(this)
-        screen = BlockScreen(this)
+        screen = BlockScreen(this) { pkg ->
+            store.emergencyUnlock(pkg)
+            screen.hide()
+        }
         essential = Apps.essential(this)
         goForeground()
         registerReceiver(screenReceiver, IntentFilter().apply {
@@ -69,28 +74,33 @@ class BlockerService : Service() {
             return false
         }
         val pkg = usage.foregroundApp()
-        val reason = if (pkg == null || pkg in essential) null else reasonFor(pkg, state)
-        if (reason == null) screen.hide()
-        else if (screen.show(reason)) store.addAttempt()
+        val block = if (pkg == null || pkg in essential) null else blockFor(pkg, state)
+        if (pkg == null || block == null) screen.hide()
+        else if (screen.show(pkg, block, state)) store.addAttempt()
         return true
     }
 
-    private fun reasonFor(pkg: String, state: State): String? {
-        if (pkg in state.blocked) {
-            if (state.sessionActive) {
-                val left = (state.sessionEnd - System.currentTimeMillis()) / 1000
-                return "Focus session: %d:%02d left".format(left / 60, left % 60)
-            }
-            if (state.scheduleActive) return "Blocked by your schedule"
-        }
-        val limit = state.limits[pkg] ?: return null
+    private fun blockFor(pkg: String, state: State): Block? {
         val now = System.currentTimeMillis()
+        if ((state.unlocked[pkg] ?: 0L) > now) return null
+
+        if (state.sessionActive && pkg in state.profiles[state.sessionProfile].orEmpty()) {
+            return Block("${state.sessionProfile} focus session", state.sessionEnd)
+        }
+        val schedule = state.schedules.firstOrNull {
+            it.isActive() && pkg in state.profiles[it.profile].orEmpty()
+        }
+        if (schedule != null) return Block("${schedule.profile} schedule", schedule.endsAt())
+
+        val limit = state.limits[pkg] ?: return null
         if (pkg != limitPkg || now - limitChecked > 10_000) {
             limitPkg = pkg
             limitChecked = now
             limitUsed = usage.millisToday(pkg)
         }
-        return if (limitUsed >= limit * 60_000L) "Daily limit of $limit minutes reached" else null
+        if (limitUsed < limit * 60_000L) return null
+        val midnight = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault())
+        return Block("Daily limit of $limit minutes reached", midnight.toInstant().toEpochMilli())
     }
 
     private fun goForeground() {

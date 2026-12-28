@@ -27,6 +27,12 @@ To share an APK: Build > Build App Bundle(s) / APK(s) > Build APK(s).
 | Apps.kt | App list and never-blocked apps |
 | Ui.kt | The four screens |
 
+## Extras
+- Profiles (Study, Work, Sleep), each with its own app list.
+- Emergency unlock on the block screen: ends the timer, opens that app for 15 minutes and resets the streak.
+- Quick Settings tile: starts a session with your last profile and length.
+- Block screen with your name, message, countdown and sound.
+
 ## Limits
 - Strict mode locks the controls inside the app. Someone can still force stop or uninstall it from Settings.
 - Some phones (Xiaomi, Oppo, Vivo, Samsung) stop background apps. Set FocusLock's battery use to Unrestricted.

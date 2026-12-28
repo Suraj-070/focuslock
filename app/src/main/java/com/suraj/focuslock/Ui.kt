@@ -1,6 +1,13 @@
 package com.suraj.focuslock
 
+import android.app.StatusBarManager
 import android.app.TimePickerDialog
+import android.content.ComponentName
+import android.content.Context
+import android.graphics.drawable.Icon
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -94,9 +101,10 @@ private fun FocusTab(
     change: (Store.() -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
+    var confirmUnlock by remember { mutableStateOf(false) }
     val usageOk = remember(resumes) { Usage.hasUsageAccess(context) }
     val overlayOk = remember(resumes) { Settings.canDrawOverlays(context) }
-    var minutes by remember { mutableFloatStateOf(30f) }
+    var minutes by remember { mutableFloatStateOf(state.minutes.toFloat()) }
 
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(20.dp),
@@ -125,11 +133,13 @@ private fun FocusTab(
                 "%d:%02d".format(left / 60, left % 60),
                 style = MaterialTheme.typography.displayLarge,
             )
-            Text("Focus session running")
+            Text("${state.sessionProfile} focus session running")
             Button(onClick = { change { stopSession() } }, enabled = !state.strict) {
                 Text(if (state.strict) "Locked by strict mode" else "Stop session")
             }
+            TextButton(onClick = { confirmUnlock = true }) { Text("Emergency unlock") }
         } else {
+            ProfilePicker(state.profile) { change { setProfile(it) } }
             Text("${minutes.toInt()} minutes", style = MaterialTheme.typography.displaySmall)
             Slider(value = minutes, onValueChange = { minutes = it }, valueRange = 5f..180f, steps = 34)
             Button(
@@ -137,7 +147,7 @@ private fun FocusTab(
                 enabled = usageOk && overlayOk && state.blocked.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Start focus") }
-            if (state.blocked.isEmpty()) Text("Pick apps to block in the Apps tab first.")
+            if (state.blocked.isEmpty()) Text("Pick apps for ${state.profile} in the Apps tab first.")
         }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -151,7 +161,21 @@ private fun FocusTab(
                 enabled = !state.locked,
             )
         }
+
+        PersonalCard(state, change)
     }
+
+    if (confirmUnlock) AlertDialog(
+        onDismissRequest = { confirmUnlock = false },
+        title = { Text("Emergency unlock?") },
+        text = { Text("This ends your session and resets your streak to 0.") },
+        confirmButton = {
+            TextButton(onClick = { confirmUnlock = false; change { emergencyUnlock(null) } }) {
+                Text("Unlock")
+            }
+        },
+        dismissButton = { TextButton(onClick = { confirmUnlock = false }) { Text("Keep focusing") } },
+    )
 }
 
 @Composable
@@ -177,6 +201,7 @@ private fun AppsTab(
     val shown = remember(apps, search) { apps.filter { it.name.contains(search, ignoreCase = true) } }
 
     Column(modifier) {
+        ProfilePicker(state.profile, Modifier.padding(horizontal = 12.dp)) { change { setProfile(it) } }
         OutlinedTextField(
             value = search,
             onValueChange = { search = it },
@@ -205,7 +230,7 @@ private fun AppsTab(
                     Checkbox(
                         checked = blocked,
                         onCheckedChange = { change { setBlocked(app.pkg, it) } },
-                        enabled = !(blocked && state.locked),
+                        enabled = !(blocked && state.strict && state.inUse(state.profile)),
                     )
                 }
             }
@@ -240,6 +265,7 @@ private fun ScheduleTab(modifier: Modifier, state: State, change: (Store.() -> U
     var days by remember { mutableStateOf(setOf(1, 2, 3, 4, 5)) }
     var start by remember { mutableIntStateOf(9 * 60) }
     var end by remember { mutableIntStateOf(12 * 60) }
+    var profile by remember { mutableStateOf("Study") }
 
     fun pick(current: Int, done: (Int) -> Unit) =
         TimePickerDialog(context, { _, h, m -> done(h * 60 + m) }, current / 60, current % 60, true).show()
@@ -263,22 +289,23 @@ private fun ScheduleTab(modifier: Modifier, state: State, change: (Store.() -> U
                     }
                 }
             }
+            ProfilePicker(profile) { profile = it }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(onClick = { pick(start) { start = it } }) { Text("From ${clock(start)}") }
                 OutlinedButton(onClick = { pick(end) { end = it } }) { Text("To ${clock(end)}") }
             }
             Button(
-                onClick = { change { setSchedules(state.schedules + Schedule(days, start, end)) } },
+                onClick = { change { setSchedules(state.schedules + Schedule(days, start, end, profile = profile)) } },
                 enabled = days.isNotEmpty() && start != end,
             ) { Text("Add schedule") }
-            Text("Schedules block the apps ticked in the Apps tab.")
+            Text("Each schedule blocks the apps in its profile.")
         }
         items(state.schedules.size) { i ->
             val s = state.schedules[i]
             Card(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("${clock(s.start)} to ${clock(s.end)}", style = MaterialTheme.typography.titleMedium)
+                        Text("${s.profile}: ${clock(s.start)} to ${clock(s.end)}", style = MaterialTheme.typography.titleMedium)
                         Text(s.days.sorted().joinToString(" ") {
                             listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[it - 1]
                         })
@@ -304,13 +331,14 @@ private fun ScheduleTab(modifier: Modifier, state: State, change: (Store.() -> U
 
 @Composable
 private fun StatsTab(modifier: Modifier, state: State) {
-    Column(modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Your progress", style = MaterialTheme.typography.headlineSmall)
         listOf(
             "Focus time" to "${state.focusMinutes / 60} h ${state.focusMinutes % 60} min",
             "Sessions" to "${state.sessions}",
             "Day streak" to "${state.streak}",
             "Distractions blocked" to "${state.attempts}",
+            "Emergency unlocks" to "${state.unlocks}",
         ).forEach { (label, value) ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
@@ -320,4 +348,74 @@ private fun StatsTab(modifier: Modifier, state: State) {
             }
         }
     }
+}
+
+@Composable
+private fun ProfilePicker(selected: String, modifier: Modifier = Modifier, pick: (String) -> Unit) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        profileNames.forEach {
+            FilterChip(selected = it == selected, onClick = { pick(it) }, label = { Text(it) })
+        }
+    }
+}
+
+@Composable
+private fun PersonalCard(state: State, change: (Store.() -> Unit) -> Unit) {
+    val context = LocalContext.current
+    var name by remember { mutableStateOf(state.userName) }
+    var message by remember { mutableStateOf(state.message) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            change { setSound(uri.toString()) }
+        }
+    }
+
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Block screen", style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(30); change { setPersonal(name, message) } },
+                label = { Text("Your name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = message,
+                onValueChange = { message = it.take(160); change { setPersonal(name, message) } },
+                label = { Text("Your motivation message") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text("Sound")
+            listOf("womp" to "Womp womp", "boing" to "Boing", "alarm" to "Alarm", "none" to "Silent")
+                .chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { (key, label) ->
+                            FilterChip(
+                                selected = state.sound == key,
+                                onClick = { change { setSound(key) } },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                }
+            OutlinedButton(onClick = { picker.launch(arrayOf("audio/*")) }) {
+                Text(if (state.sound.startsWith("content:")) "Own sound selected" else "Pick your own sound")
+            }
+            if (Build.VERSION.SDK_INT >= 33) {
+                TextButton(onClick = { addTile(context) }) { Text("Add Quick Settings tile") }
+            }
+        }
+    }
+}
+
+@RequiresApi(33)
+private fun addTile(context: Context) {
+    context.getSystemService(StatusBarManager::class.java).requestAddTileService(
+        ComponentName(context, FocusTile::class.java),
+        context.getString(R.string.tile_name),
+        Icon.createWithResource(context, R.drawable.ic_tile),
+        context.mainExecutor,
+    ) {}
 }
