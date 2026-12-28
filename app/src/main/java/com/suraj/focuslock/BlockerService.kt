@@ -15,8 +15,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
-import java.time.LocalDate
-import java.time.ZoneId
 
 class BlockerService : Service() {
     private val handler = Handler(Looper.getMainLooper())
@@ -45,6 +43,7 @@ class BlockerService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        running = true
         store = Store(this)
         usage = Usage(this)
         screen = BlockScreen(this) { pkg ->
@@ -69,38 +68,47 @@ class BlockerService : Service() {
     private fun check(): Boolean {
         val state = store.state()
         if (!state.needsService || !Usage.ready(this)) {
+            if (state.needsService) warnPermissionLost()
             screen.hide()
             stopSelf()
             return false
         }
         val pkg = usage.foregroundApp()
-        val block = if (pkg == null || pkg in essential) null else blockFor(pkg, state)
+        val block = if (pkg == null || pkg in essential) null
+        else Rules.block(pkg, state) { usedToday(pkg) }
         if (pkg == null || block == null) screen.hide()
         else if (screen.show(pkg, block, state)) store.addAttempt()
         return true
     }
 
-    private fun blockFor(pkg: String, state: State): Block? {
+    private fun usedToday(pkg: String): Long {
         val now = System.currentTimeMillis()
-        if ((state.unlocked[pkg] ?: 0L) > now) return null
-
-        if (state.sessionActive && pkg in state.profiles[state.sessionProfile].orEmpty()) {
-            return Block("${state.sessionProfile} focus session", state.sessionEnd)
-        }
-        val schedule = state.schedules.firstOrNull {
-            it.isActive() && pkg in state.profiles[it.profile].orEmpty()
-        }
-        if (schedule != null) return Block("${schedule.profile} schedule", schedule.endsAt())
-
-        val limit = state.limits[pkg] ?: return null
         if (pkg != limitPkg || now - limitChecked > 10_000) {
             limitPkg = pkg
             limitChecked = now
             limitUsed = usage.millisToday(pkg)
         }
-        if (limitUsed < limit * 60_000L) return null
-        val midnight = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault())
-        return Block("Daily limit of $limit minutes reached", midnight.toInstant().toEpochMilli())
+        return limitUsed
+    }
+
+    private fun warnPermissionLost() {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel("health", "Blocking problems", NotificationManager.IMPORTANCE_HIGH)
+        )
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        manager.notify(
+            2,
+            Notification.Builder(this, "health")
+                .setSmallIcon(R.drawable.ic_tile)
+                .setContentTitle("Blocking has stopped")
+                .setContentText("A permission was removed. Tap to fix it.")
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build(),
+        )
     }
 
     private fun goForeground() {
@@ -126,6 +134,7 @@ class BlockerService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
         handler.removeCallbacks(loop)
         unregisterReceiver(screenReceiver)
         screen.hide()
@@ -135,6 +144,9 @@ class BlockerService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        var running = false
+            private set
+
         /** Starts or stops the service to match the saved rules. */
         fun sync(context: Context) {
             val intent = Intent(context, BlockerService::class.java)

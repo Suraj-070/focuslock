@@ -151,12 +151,7 @@ class Store(context: Context) {
         val edit = p.edit().remove("start").remove("end")
         if (minutes > 0) {
             val today = LocalDate.now().toEpochDay()
-            val last = p.getLong("lastDay", 0)
-            val streak = when (last) {
-                today -> p.getInt("streak", 1)
-                today - 1 -> p.getInt("streak", 0) + 1
-                else -> 1
-            }
+            val streak = Rules.streakAfterSession(p.getInt("streak", 0), p.getLong("lastDay", 0), today)
             edit.putInt("minutes", p.getInt("minutes", 0) + minutes)
                 .putInt("sessions", p.getInt("sessions", 0) + 1)
                 .putInt("streak", streak)
@@ -165,10 +160,9 @@ class Store(context: Context) {
         edit.apply()
     }
 
-    private fun currentStreak(): Int {
-        val gap = LocalDate.now().toEpochDay() - p.getLong("lastDay", 0)
-        return if (gap <= 1) p.getInt("streak", 0) else 0
-    }
+    private fun currentStreak() = Rules.visibleStreak(
+        p.getInt("streak", 0), p.getLong("lastDay", 0), LocalDate.now().toEpochDay()
+    )
 
     fun addAttempt() = p.edit().putInt("attempts", p.getInt("attempts", 0) + 1).apply()
 

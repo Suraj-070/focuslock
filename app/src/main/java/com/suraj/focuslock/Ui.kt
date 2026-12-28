@@ -11,6 +11,7 @@ import androidx.annotation.RequiresApi
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -40,7 +41,7 @@ import kotlinx.coroutines.withContext
 private val tabs = listOf("Focus" to "◎", "Apps" to "▦", "Schedule" to "◷", "Stats" to "★")
 
 @Composable
-fun FocusApp(resumes: Int) {
+fun FocusApp(resumes: Int, wasStopped: Boolean) {
     val context = LocalContext.current
     val dark = isSystemInDarkTheme()
     val colors = when {
@@ -83,7 +84,7 @@ fun FocusApp(resumes: Int) {
         ) { padding ->
             val modifier = Modifier.padding(padding).fillMaxSize()
             when (tab) {
-                0 -> FocusTab(modifier, state, resumes, tick, change)
+                0 -> FocusTab(modifier, state, resumes, wasStopped, tick, change)
                 1 -> AppsTab(modifier, state, apps, change)
                 2 -> ScheduleTab(modifier, state, change)
                 else -> StatsTab(modifier, state)
@@ -97,6 +98,7 @@ private fun FocusTab(
     modifier: Modifier,
     state: State,
     resumes: Int,
+    wasStopped: Boolean,
     tick: Int,
     change: (Store.() -> Unit) -> Unit,
 ) {
@@ -104,6 +106,10 @@ private fun FocusTab(
     var confirmUnlock by remember { mutableStateOf(false) }
     val usageOk = remember(resumes) { Usage.hasUsageAccess(context) }
     val overlayOk = remember(resumes) { Settings.canDrawOverlays(context) }
+    val batteryOk = remember(resumes) {
+        context.getSystemService(PowerManager::class.java)
+            .isIgnoringBatteryOptimizations(context.packageName)
+    }
     var minutes by remember { mutableFloatStateOf(state.minutes.toFloat()) }
 
     Column(
@@ -123,6 +129,17 @@ private fun FocusTab(
                     Uri.parse("package:${context.packageName}"),
                 )
             )
+        }
+
+        if (wasStopped) Card(Modifier.fillMaxWidth()) {
+            Text(
+                "Your phone had stopped the blocker. It has been restarted. " +
+                    "Set battery use to Unrestricted to prevent this.",
+                Modifier.padding(16.dp),
+            )
+        }
+        if (!batteryOk) PermissionCard("Battery restriction", "Your phone may stop the blocker.") {
+            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }
 
         if (state.sessionActive) {

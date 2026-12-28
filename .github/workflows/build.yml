@@ -15,8 +15,23 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle assembleDebug --no-daemon
+      - run: gradle testDebugUnitTest --no-daemon
+      - name: Build APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p out
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/focuslock.jks"
+            KEYSTORE_FILE="$RUNNER_TEMP/focuslock.jks" gradle assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk out/FocusLock.apk
+          else
+            echo "::warning::No signing key set, building a debug APK"
+            gradle assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk out/FocusLock.apk
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: FocusLock-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: out/FocusLock.apk
