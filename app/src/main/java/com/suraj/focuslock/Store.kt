@@ -37,6 +37,15 @@ data class Schedule(
     }
 }
 
+data class DayLog(
+    val day: Long,
+    val minutes: Int = 0,
+    val attempts: Int = 0,
+    val apps: Map<String, Int> = emptyMap(),
+    val hours: Map<String, Int> = emptyMap(),
+    val reasons: Map<String, Int> = emptyMap(),
+)
+
 data class State(
     val profiles: Map<String, Set<String>>,
     val profile: String,
@@ -55,6 +64,14 @@ data class State(
     val sessions: Int,
     val focusMinutes: Int,
     val streak: Int,
+    val pause: Set<String> = emptySet(),
+    val passes: Map<String, Long> = emptyMap(),
+    val shorts: Boolean = false,
+    val theme: String = "system",
+    val onboarded: Boolean = false,
+    val freezes: Int = 0,
+    val best: Int = 0,
+    val week: List<DayLog> = emptyList(),
 ) {
     val sessionActive get() = sessionEnd > System.currentTimeMillis()
     val scheduleActive get() = schedules.any { it.isActive() }
@@ -65,7 +82,7 @@ data class State(
         (sessionActive && sessionProfile == name) || schedules.any { it.profile == name && it.isActive() }
     /** Strict mode: while focusing, rules can be tightened but not loosened. */
     val locked get() = strict && (sessionActive || scheduleActive)
-    val needsService get() = sessionActive || schedules.any { it.on } || limits.isNotEmpty()
+    val needsService get() = sessionActive || schedules.any { it.on } || limits.isNotEmpty() || pause.isNotEmpty()
 }
 
 class Store(context: Context) {
@@ -91,6 +108,14 @@ class Store(context: Context) {
             sessions = p.getInt("sessions", 0),
             focusMinutes = p.getInt("minutes", 0),
             streak = currentStreak(),
+            pause = p.getStringSet("pause", emptySet())!!.toSet(),
+            passes = readMap("passes"),
+            shorts = shortsOn(),
+            theme = p.getString("theme", "system")!!,
+            onboarded = p.getBoolean("onboarded", false),
+            freezes = p.getInt("freezes", 0),
+            best = maxOf(p.getInt("best", 0), p.getInt("streak", 0)),
+            week = readWeek(),
         )
     }
 
@@ -115,8 +140,9 @@ class Store(context: Context) {
     fun setSound(sound: String) = p.edit().putString("sound", sound).apply()
 
     /** Ends any timer, opens this app for a while and resets the streak. */
-    fun emergencyUnlock(pkg: String?) {
+    fun emergencyUnlock(pkg: String?, reason: String) {
         stopSession()
+        log { count(it, "reasons", reason) }
         if (pkg != null) {
             val map = JSONObject(p.getString("unlocked", "{}")!!)
             map.put(pkg, System.currentTimeMillis() + UNLOCK_MINUTES * 60_000L)
@@ -151,20 +177,82 @@ class Store(context: Context) {
         val edit = p.edit().remove("start").remove("end")
         if (minutes > 0) {
             val today = LocalDate.now().toEpochDay()
-            val streak = Rules.streakAfterSession(p.getInt("streak", 0), p.getLong("lastDay", 0), today)
+            val old = p.getInt("streak", 0)
+            val last = p.getLong("lastDay", 0)
+            val freezes = p.getInt("freezes", 0)
+            val streak = Rules.streakAfterSession(old, last, today, freezes)
             edit.putInt("minutes", p.getInt("minutes", 0) + minutes)
                 .putInt("sessions", p.getInt("sessions", 0) + 1)
                 .putInt("streak", streak)
+                .putInt("freezes", Rules.freezesAfterSession(freezes, old, last, today))
+                .putInt("best", maxOf(p.getInt("best", 0), streak))
                 .putLong("lastDay", today)
+            log { it.put("min", it.optInt("min") + minutes) }
         }
         edit.apply()
     }
 
     private fun currentStreak() = Rules.visibleStreak(
-        p.getInt("streak", 0), p.getLong("lastDay", 0), LocalDate.now().toEpochDay()
+        p.getInt("streak", 0), p.getLong("lastDay", 0), LocalDate.now().toEpochDay(),
+        p.getInt("freezes", 0),
     )
 
-    fun addAttempt() = p.edit().putInt("attempts", p.getInt("attempts", 0) + 1).apply()
+    fun addAttempt(pkg: String) {
+        p.edit().putInt("attempts", p.getInt("attempts", 0) + 1).apply()
+        log {
+            it.put("att", it.optInt("att") + 1)
+            count(it, "apps", pkg)
+            count(it, "hours", LocalDateTime.now().hour.toString())
+        }
+    }
+
+    fun setPause(pkg: String, on: Boolean) {
+        val set = p.getStringSet("pause", emptySet())!!.toMutableSet()
+        if (on) set.add(pkg) else set.remove(pkg)
+        p.edit().putStringSet("pause", set).apply()
+    }
+
+    /** "Open anyway" after the breathing pause. */
+    fun pass(pkg: String) {
+        val map = JSONObject(p.getString("passes", "{}")!!)
+        map.put(pkg, System.currentTimeMillis() + PASS_MINUTES * 60_000L)
+        p.edit().putString("passes", map.toString()).apply()
+    }
+
+    fun shortsOn() = p.getBoolean("shorts", false)
+    fun setShorts(on: Boolean) = p.edit().putBoolean("shorts", on).apply()
+    fun setTheme(theme: String) = p.edit().putString("theme", theme).apply()
+    fun setOnboarded(done: Boolean) = p.edit().putBoolean("onboarded", done).apply()
+
+    /** Changes today's entry in the log and drops entries older than 30 days. */
+    private fun log(change: (JSONObject) -> Unit) {
+        val all = JSONObject(p.getString("log", "{}")!!)
+        val today = LocalDate.now().toEpochDay()
+        val entry = all.optJSONObject(today.toString()) ?: JSONObject()
+        change(entry)
+        all.put(today.toString(), entry)
+        all.keys().asSequence().toList().filter { it.toLong() < today - 30 }.forEach { all.remove(it) }
+        p.edit().putString("log", all.toString()).apply()
+    }
+
+    private fun count(entry: JSONObject, group: String, key: String) {
+        val o = entry.optJSONObject(group) ?: JSONObject()
+        o.put(key, o.optInt(key) + 1)
+        entry.put(group, o)
+    }
+
+    private fun readWeek(): List<DayLog> {
+        val all = JSONObject(p.getString("log", "{}")!!)
+        val today = LocalDate.now().toEpochDay()
+        return (today - 6..today).map { day ->
+            val o = all.optJSONObject(day.toString()) ?: JSONObject()
+            fun counts(group: String): Map<String, Int> {
+                val g = o.optJSONObject(group) ?: return emptyMap()
+                return g.keys().asSequence().associateWith { g.getInt(it) }
+            }
+            DayLog(day, o.optInt("min"), o.optInt("att"), counts("apps"), counts("hours"), counts("reasons"))
+        }
+    }
 
     fun setSchedules(list: List<Schedule>) {
         val array = JSONArray()
@@ -209,5 +297,6 @@ class Store(context: Context) {
 
     companion object {
         const val UNLOCK_MINUTES = 15
+        const val PASS_MINUTES = 5
     }
 }

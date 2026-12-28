@@ -14,7 +14,6 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,19 +37,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private val tabs = listOf("Focus" to "◎", "Apps" to "▦", "Schedule" to "◷", "Stats" to "★")
+private val tabs = listOf("Focus" to "◎", "Apps" to "▦", "Schedule" to "◷", "Stats" to "★", "Settings" to "⚙")
 
 @Composable
 fun FocusApp(resumes: Int, wasStopped: Boolean) {
     val context = LocalContext.current
-    val dark = isSystemInDarkTheme()
-    val colors = when {
-        Build.VERSION.SDK_INT >= 31 ->
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> darkColorScheme()
-        else -> lightColorScheme()
-    }
-
     val store = remember { Store(context) }
     var revision by remember { mutableIntStateOf(0) }
     var tick by remember { mutableIntStateOf(0) }
@@ -67,8 +58,10 @@ fun FocusApp(resumes: Int, wasStopped: Boolean) {
         BlockerService.sync(context)
     }
 
-    MaterialTheme(colorScheme = colors) {
-        Scaffold(
+    FocusTheme(state.theme) {
+        if (!state.onboarded) {
+            Onboarding(resumes) { change { setOnboarded(true) } }
+        } else Scaffold(
             bottomBar = {
                 NavigationBar {
                     tabs.forEachIndexed { i, (label, symbol) ->
@@ -87,7 +80,8 @@ fun FocusApp(resumes: Int, wasStopped: Boolean) {
                 0 -> FocusTab(modifier, state, resumes, wasStopped, tick, change)
                 1 -> AppsTab(modifier, state, apps, change)
                 2 -> ScheduleTab(modifier, state, change)
-                else -> StatsTab(modifier, state)
+                3 -> StatsTab(modifier, state, apps)
+                else -> SettingsTab(modifier, state, change)
             }
         }
     }
@@ -178,20 +172,22 @@ private fun FocusTab(
                 enabled = !state.locked,
             )
         }
-
-        PersonalCard(state, change)
     }
 
     if (confirmUnlock) AlertDialog(
         onDismissRequest = { confirmUnlock = false },
-        title = { Text("Emergency unlock?") },
-        text = { Text("This ends your session and resets your streak to 0.") },
-        confirmButton = {
-            TextButton(onClick = { confirmUnlock = false; change { emergencyUnlock(null) } }) {
-                Text("Unlock")
+        title = { Text("Why unlock?") },
+        text = {
+            Column {
+                Text("Choosing one ends your session and resets your streak.")
+                listOf("Urgent message", "Work or study", "Something important", "Just bored").forEach {
+                    TextButton(onClick = { confirmUnlock = false; change { emergencyUnlock(null, it) } }) {
+                        Text(it)
+                    }
+                }
             }
         },
-        dismissButton = { TextButton(onClick = { confirmUnlock = false }) { Text("Keep focusing") } },
+        confirmButton = { TextButton(onClick = { confirmUnlock = false }) { Text("Keep focusing") } },
     )
 }
 
@@ -219,6 +215,11 @@ private fun AppsTab(
 
     Column(modifier) {
         ProfilePicker(state.profile, Modifier.padding(horizontal = 12.dp)) { change { setProfile(it) } }
+        Text(
+            "Tick to block during focus. Pause adds a 10 second wait at any time.",
+            Modifier.padding(horizontal = 16.dp),
+            style = MaterialTheme.typography.bodySmall,
+        )
         OutlinedTextField(
             value = search,
             onValueChange = { search = it },
@@ -244,6 +245,13 @@ private fun AppsTab(
                             Text(state.limits[app.pkg]?.let { "Limit: $it min a day" } ?: "Set daily limit")
                         }
                     }
+                    val paused = app.pkg in state.pause
+                    FilterChip(
+                        selected = paused,
+                        onClick = { change { setPause(app.pkg, !paused) } },
+                        label = { Text("Pause") },
+                        enabled = !(paused && state.locked),
+                    )
                     Checkbox(
                         checked = blocked,
                         onCheckedChange = { change { setBlocked(app.pkg, it) } },
@@ -347,27 +355,6 @@ private fun ScheduleTab(modifier: Modifier, state: State, change: (Store.() -> U
 }
 
 @Composable
-private fun StatsTab(modifier: Modifier, state: State) {
-    Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Your progress", style = MaterialTheme.typography.headlineSmall)
-        listOf(
-            "Focus time" to "${state.focusMinutes / 60} h ${state.focusMinutes % 60} min",
-            "Sessions" to "${state.sessions}",
-            "Day streak" to "${state.streak}",
-            "Distractions blocked" to "${state.attempts}",
-            "Emergency unlocks" to "${state.unlocks}",
-        ).forEach { (label, value) ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(label)
-                    Text(value, style = MaterialTheme.typography.headlineMedium)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun ProfilePicker(selected: String, modifier: Modifier = Modifier, pick: (String) -> Unit) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         profileNames.forEach {
@@ -377,7 +364,7 @@ private fun ProfilePicker(selected: String, modifier: Modifier = Modifier, pick:
 }
 
 @Composable
-private fun PersonalCard(state: State, change: (Store.() -> Unit) -> Unit) {
+fun PersonalCard(state: State, change: (Store.() -> Unit) -> Unit) {
     val context = LocalContext.current
     var name by remember { mutableStateOf(state.userName) }
     var message by remember { mutableStateOf(state.message) }

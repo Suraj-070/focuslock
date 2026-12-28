@@ -46,10 +46,17 @@ class BlockerService : Service() {
         running = true
         store = Store(this)
         usage = Usage(this)
-        screen = BlockScreen(this) { pkg ->
-            store.emergencyUnlock(pkg)
-            screen.hide()
-        }
+        screen = BlockScreen(
+            this,
+            onUnlock = { pkg, reason ->
+                store.emergencyUnlock(pkg, reason)
+                screen.hide()
+            },
+            onPass = { pkg ->
+                store.pass(pkg)
+                screen.hide()
+            },
+        )
         essential = Apps.essential(this)
         goForeground()
         registerReceiver(screenReceiver, IntentFilter().apply {
@@ -77,7 +84,7 @@ class BlockerService : Service() {
         val block = if (pkg == null || pkg in essential) null
         else Rules.block(pkg, state) { usedToday(pkg) }
         if (pkg == null || block == null) screen.hide()
-        else if (screen.show(pkg, block, state)) store.addAttempt()
+        else if (screen.show(pkg, block, state)) store.addAttempt(pkg)
         return true
     }
 
@@ -120,7 +127,7 @@ class BlockerService : Service() {
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
         val notification = Notification.Builder(this, "focus")
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_tile)
             .setContentTitle("FocusLock is on")
             .setContentText("Watching your focus rules")
             .setContentIntent(open)

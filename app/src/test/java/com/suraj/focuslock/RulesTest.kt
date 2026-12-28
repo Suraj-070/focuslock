@@ -67,6 +67,19 @@ class RulesTest {
         assertNotNull(Rules.block("game", s, now) { 15 * 60_000L })
     }
 
+    @Test fun pauseAsksAgainAfterThePassExpires() {
+        val s = state().copy(pause = setOf("social"), passes = mapOf("social" to now + 60_000))
+        assertNull(Rules.block("social", s, now) { 0 })
+        assertTrue(Rules.block("social", s, now + 60_000) { 0 }!!.pause)
+    }
+
+    @Test fun freezeCoversOneMissedDay() {
+        assertEquals(4, Rules.streakAfterSession(3, 98, 100, freezes = 1))
+        assertEquals(0, Rules.freezesAfterSession(1, 3, 98, 100))
+        assertEquals(1, Rules.streakAfterSession(3, 97, 100, freezes = 1))
+        assertEquals(1, Rules.freezesAfterSession(0, 6, 99, 100))
+    }
+
     @Test fun streakGrowsOncePerDayAndLapses() {
         assertEquals(4, Rules.streakAfterSession(3, 99, 100))
         assertEquals(3, Rules.streakAfterSession(3, 100, 100))

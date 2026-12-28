@@ -14,16 +14,22 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
-data class Block(val reason: String, val until: Long)
+data class Block(val reason: String, val until: Long, val pause: Boolean = false)
 
 /** Full-screen overlay built from plain views, so it appears quickly and uses little memory. */
-class BlockScreen(private val context: Context, private val onUnlock: (String) -> Unit) {
+class BlockScreen(
+    private val context: Context,
+    private val onUnlock: (pkg: String, reason: String) -> Unit,
+    private val onPass: (pkg: String) -> Unit,
+) {
     private val windows = context.getSystemService(WindowManager::class.java)
     private val audio = context.getSystemService(AudioManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
@@ -36,15 +42,18 @@ class BlockScreen(private val context: Context, private val onUnlock: (String) -
         .setAudioAttributes(attributes)
         .build()
 
-    private var root: LinearLayout? = null
+    private var root: View? = null
     private var countdown: TextView? = null
     private var shownFor: String? = null
+    private var passButton: Button? = null
+    private var openAt = 0L
     private var player: MediaPlayer? = null
 
     /** Returns true when the screen newly appears, false when it only updates. */
     fun show(pkg: String, block: Block, state: State): Boolean {
-        if (pkg == shownFor) {
-            countdown?.text = remaining(block.until)
+        val key = "$pkg:${block.pause}"
+        if (key == shownFor) {
+            if (block.pause) updatePause() else countdown?.text = remaining(block.until)
             return false
         }
         hide()
@@ -59,7 +68,7 @@ class BlockScreen(private val context: Context, private val onUnlock: (String) -
         val size = dp(72)
         val name = state.userName.trim()
         val title = label(if (name.isEmpty()) "Stay focused" else "Stay focused, $name", 28f)
-        val app = label("$appName is blocked", 18f, Color.LTGRAY)
+        val app = label(if (block.pause) appName else "$appName is blocked", 18f, Color.LTGRAY)
         val time = label(remaining(block.until), 56f).apply { typeface = Typeface.DEFAULT_BOLD }
         val reason = label(block.reason, 14f, Color.LTGRAY)
         val message = label(state.message.ifBlank { "Your future self will thank you." }, 20f)
@@ -74,18 +83,28 @@ class BlockScreen(private val context: Context, private val onUnlock: (String) -
                 )
             }
         }
-        var armed = false
+        val pass = Button(context).apply {
+            isEnabled = false
+            setOnClickListener { onPass(pkg) }
+        }
+        val reasons = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            addView(label("Why? Choosing one unlocks and resets your streak.", 14f))
+            listOf("Urgent message", "Work or study", "Something important", "Just bored").forEach { why ->
+                addView(Button(context).apply {
+                    text = why
+                    setOnClickListener { onUnlock(pkg, why) }
+                })
+            }
+        }
         val unlock = Button(context).apply {
             text = "Emergency unlock"
             setTextColor(Color.rgb(252, 165, 165))
             setBackgroundColor(Color.TRANSPARENT)
             setOnClickListener {
-                if (armed) {
-                    onUnlock(pkg)
-                } else {
-                    armed = true
-                    text = "Tap again: your streak resets to 0"
-                }
+                visibility = View.GONE
+                reasons.visibility = View.VISIBLE
             }
         }
 
@@ -104,7 +123,12 @@ class BlockScreen(private val context: Context, private val onUnlock: (String) -
             addView(reason)
             addView(message)
             addView(home)
-            addView(unlock)
+            if (block.pause) {
+                addView(pass)
+            } else {
+                addView(unlock)
+                addView(reasons)
+            }
         }
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -113,12 +137,23 @@ class BlockScreen(private val context: Context, private val onUnlock: (String) -
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.OPAQUE,
         )
-        if (runCatching { windows.addView(layout, params) }.isFailure) return false
-        root = layout
+        // Scrolls on small phones when the reason list is open.
+        val scroll = ScrollView(context).apply {
+            isFillViewport = true
+            addView(layout)
+        }
+        if (runCatching { windows.addView(scroll, params) }.isFailure) return false
+        root = scroll
         countdown = time
-        shownFor = pkg
+        shownFor = key
         audio.requestAudioFocus(focus)
-        play(state.sound)
+        if (block.pause) {
+            passButton = pass
+            openAt = System.currentTimeMillis() + 10_000
+            updatePause()
+        } else {
+            play(state.sound)
+        }
         return true
     }
 
@@ -130,6 +165,15 @@ class BlockScreen(private val context: Context, private val onUnlock: (String) -
         root = null
         countdown = null
         shownFor = null
+        passButton = null
+    }
+
+    /** Ten seconds to breathe before "Open anyway" becomes available. */
+    private fun updatePause() {
+        val left = ((openAt - System.currentTimeMillis() + 999) / 1000).coerceAtLeast(0)
+        countdown?.text = if (left > 0) "$left" else "Ready"
+        passButton?.isEnabled = left == 0L
+        passButton?.text = if (left > 0) "Breathe..." else "Open anyway for 5 minutes"
     }
 
     /** Plays at most 5 seconds. A sound that cannot be opened is skipped. */
