@@ -59,7 +59,7 @@ fun Onboarding(resumes: Int, apps: List<AppInfo>, change: Change) {
         verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("${index + 1} of ${steps.size}")
+        Text("${index + 1} of ${steps.size}", color = Muted)
         Text(step.title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         Text(step.text, textAlign = TextAlign.Center)
         step.grant?.let { intent ->
@@ -67,11 +67,9 @@ fun Onboarding(resumes: Int, apps: List<AppInfo>, change: Change) {
                 Text(if (step.done) "Done ✓" else "Open settings")
             }
         }
-        Button(
-            onClick = { if (index == steps.lastIndex) askGoals = true else index++ },
-            enabled = step.done || !step.required,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("Next") }
+        PrimaryButton("Next", enabled = step.done || !step.required) {
+            if (index == steps.lastIndex) askGoals = true else index++
+        }
         TextButton(onClick = { finish() }) { Text("Skip setup") }
     }
 }

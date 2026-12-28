@@ -13,7 +13,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -74,15 +74,15 @@ fun LiquidOrb(fill: Float, color: Color, modifier: Modifier = Modifier, content:
 
 /** Fills while held and fires once full, so a session never starts by accident. */
 @Composable
-fun HoldButton(text: String, enabled: Boolean, onDone: () -> Unit) {
+fun HoldButton(text: String, enabled: Boolean, color: Color, onDone: () -> Unit) {
     val progress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val done by rememberUpdatedState(onDone)
 
     Box(
-        Modifier.fillMaxWidth().height(68.dp).clip(CircleShape)
-            .background(Ink.copy(alpha = if (enabled) 1f else 0.35f))
+        Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(18.dp))
+            .background(color.copy(alpha = if (enabled) 1f else 0.35f))
             // Screen readers get a normal button.
             .semantics { onClick { if (enabled) done(); enabled } }
             .pointerInput(enabled) {
@@ -101,7 +101,7 @@ fun HoldButton(text: String, enabled: Boolean, onDone: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.matchParentSize()) {
-            drawRect(Cobalt, size = Size(size.width * progress.value, size.height))
+            drawRect(Color.Black.copy(alpha = 0.3f), size = Size(size.width * progress.value, size.height))
         }
         Text(text, color = Color.White, style = MaterialTheme.typography.titleMedium)
     }

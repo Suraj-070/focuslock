@@ -9,9 +9,11 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +21,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
@@ -42,21 +46,58 @@ private val dayNames = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 @Composable
 fun YouScreen(modifier: Modifier, state: State, change: Change) {
-    var section by remember { mutableStateOf("progress") }
+    var page by remember { mutableStateOf("") }
+    BackHandler(page.isNotEmpty()) { page = "" }
+
     Column(
-        modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+        modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Heading("You")
-        Choices(
-            listOf("progress" to "Progress", "schedule" to "Schedules", "settings" to "Settings"),
-            section,
-        ) { section = it }
-        when (section) {
-            "progress" -> Progress(state)
-            "schedule" -> Schedules(state, change)
-            else -> SettingsSection(state, change)
+        if (page.isEmpty()) {
+            Box(Modifier.padding(top = 12.dp)) { Heading("You") }
+            Progress(state)
+            Group {
+                ListRow(
+                    "Schedules",
+                    "${state.schedules.count { it.on }} on",
+                    leading = { IconSquare(R.drawable.ic_moon, Color(0xFF5E5CE6)) },
+                    onClick = { page = "Schedules" },
+                )
+                ListRow(
+                    "Appearance and icon",
+                    leading = { IconSquare(R.drawable.ic_today, Color(0xFF0A84FF)) },
+                    onClick = { page = "Appearance" },
+                )
+                ListRow(
+                    "Strict and unlock rules",
+                    leading = { IconSquare(R.drawable.ic_lock, Color(0xFF8E8E93)) },
+                    onClick = { page = "Rules" },
+                )
+                ListRow(
+                    "Block screen",
+                    "Your name, message and sound",
+                    leading = { IconSquare(R.drawable.ic_stop, Color(0xFFFF2D55)) },
+                    onClick = { page = "Block screen" },
+                )
+                ListRow(
+                    "Goal, countdown and backup",
+                    leading = { IconSquare(R.drawable.ic_flame, Color(0xFFFF9500)) },
+                    last = true,
+                    onClick = { page = "More" },
+                )
+            }
+        } else {
+            TextButton(onClick = { page = "" }) { Text("‹ You") }
+            Heading(page)
+            when (page) {
+                "Schedules" -> Schedules(state, change)
+                "Appearance" -> Appearance(state, change)
+                "Rules" -> UnlockRules(state, change)
+                "Block screen" -> PersonalCard(state, change)
+                else -> More(state, change)
+            }
         }
+        Spacer(Modifier.height(TabBarSpace))
     }
 }
 
@@ -74,35 +115,51 @@ private fun Progress(state: State) {
     val garden = week.flatMap { it.garden }
     val level = Rules.level(state.focusMinutes)
     val reasons = week.flatMap { it.reasons.entries }.groupBy({ it.key }, { it.value })
+    val leaf = Color(0xFF1D4D2B)
 
-    Tile(color = Accented) {
-        Label("Focus garden, last 7 days")
-        Text(
-            if (garden.isEmpty()) "Finish a session of 10 minutes or more to grow your first plant."
-            else garden.joinToString(" ") { plant(it) },
-            style = MaterialTheme.typography.headlineMedium,
-        )
-        Text("Longer sessions grow bigger plants. Emergency unlocks leave a wilted one.")
+    Surface(shape = MaterialTheme.shapes.large, color = Color.Transparent, contentColor = leaf) {
+        Column(
+            Modifier.fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color(0xFFCFEAFF), Color(0xFFDFF5D8))))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Your garden", style = MaterialTheme.typography.titleMedium)
+                Text("${garden.count { it > 0 }} this week", style = MaterialTheme.typography.bodySmall)
+            }
+            if (garden.isEmpty()) Text("Finish a session of 10 minutes or more to grow your first plant.")
+            else Text(garden.joinToString("  ") { plant(it) }, style = MaterialTheme.typography.headlineMedium)
+        }
     }
 
-    Tile(color = Cobalt, ink = androidx.compose.ui.graphics.Color.White) {
-        val total = week.sumOf { it.minutes }
+    Tile {
+        Text("Level $level", color = Muted, style = MaterialTheme.typography.bodySmall)
+        Big("${Analytics.duration(state.focusMinutes)} focused")
+        LinearProgressIndicator(
+            progress = { (state.focusMinutes % 300) / 300f },
+            modifier = Modifier.fillMaxWidth().height(10.dp),
+            color = Color(0xFFFF7A2F),
+        )
+        Text(
+            "${Analytics.duration(300 - state.focusMinutes % 300)} to level ${level + 1}",
+            color = Muted,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text("Streak ${state.streak} days, best ${state.best}, freezes ${state.freezes} of 2")
+        Text(
+            "${state.sessions} sessions, ${state.attempts} blocked, ${state.unlocks} emergency unlocks",
+            color = Muted,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+
+    Tile {
         Label("Focus this week")
-        Big(Analytics.duration(total))
         Chart(week.map { it.minutes }, Accented, {
             val day = LocalDate.ofEpochDay(week[it].day).format(DateTimeFormatter.ofPattern("EEEE"))
             "$day: ${Analytics.duration(week[it].minutes)}"
         })
-        Text("${week.sumOf { it.attempts }} distractions blocked")
-    }
-
-    Tile {
-        Label("Level $level")
-        LinearProgressIndicator(progress = { (state.focusMinutes % 300) / 300f }, modifier = Modifier.fillMaxWidth())
-        Text("${300 - state.focusMinutes % 300} focus minutes to level ${level + 1}")
-        Text("Streak ${state.streak} days · best ${state.best} · freezes ${state.freezes} of 2")
-        Text("A freeze covers one missed day. You earn one every 7 streak days.", style = MaterialTheme.typography.bodySmall)
-        Text("All time: ${Analytics.duration(state.focusMinutes)}, ${state.sessions} sessions, ${state.attempts} blocked, ${state.unlocks} emergency unlocks")
     }
 
     if (reasons.isNotEmpty()) Tile {
@@ -160,12 +217,12 @@ private fun Schedules(state: State, change: Change) {
         ) { Text("Add schedule") }
     }
 
-    if (state.schedules.none { it.label == "Bedtime" }) Tile(color = Lilac) {
+    if (state.schedules.none { it.label == "Bedtime" }) Tile(color = Color(0xFF4B47D6)) {
         Label("Bedtime mode")
         Text("Locks your Sleep apps from 22:30 to 06:30 every night.")
         Button(
             onClick = { add(Schedule((1..7).toSet(), 22 * 60 + 30, 6 * 60 + 30, profile = "Sleep", label = "Bedtime")) },
-            colors = ButtonDefaults.buttonColors(Ink, androidx.compose.ui.graphics.Color.White),
+            colors = ButtonDefaults.buttonColors(Color.White, Color(0xFF1C1650)),
         ) { Text("Turn on bedtime") }
         if (state.profiles["Sleep"].isNullOrEmpty()) Text("Also tick some apps for Sleep in the Apps tab.")
     }
@@ -178,13 +235,9 @@ private fun Schedules(state: State, change: Change) {
                     Text("${clock(s.start)} to ${clock(s.end)}")
                     Text(s.days.sorted().joinToString(" ") { dayNames[it - 1] })
                 }
-                Switch(
-                    checked = s.on,
-                    enabled = !(s.on && state.locked),
-                    onCheckedChange = { on ->
-                        change { setSchedules(state.schedules.mapIndexed { j, x -> if (j == i) x.copy(on = on) else x }) }
-                    },
-                )
+                Toggle(s.on, !(s.on && state.locked), "Schedule on") { on ->
+                    change { setSchedules(state.schedules.mapIndexed { j, x -> if (j == i) x.copy(on = on) else x }) }
+                }
             }
             TextButton(
                 onClick = { change { setSchedules(state.schedules.filterIndexed { j, _ -> j != i }) } },
@@ -195,13 +248,47 @@ private fun Schedules(state: State, change: Change) {
 }
 
 @Composable
-private fun SettingsSection(state: State, change: Change) {
-    val context = LocalContext.current
-    var privacy by remember { mutableStateOf(false) }
-    var examName by remember { mutableStateOf(state.exam?.name ?: "") }
+private fun Appearance(state: State, change: Change) {
+    Tile {
+        Label("Theme")
+        Segmented(listOf("system" to "System", "light" to "Light", "dark" to "Dark"), state.theme) {
+            change { setTheme(it) }
+        }
+        StylePicker(state, change)
+    }
+}
+
+@Composable
+private fun UnlockRules(state: State, change: Change) {
     var phrase by remember {
         mutableStateOf(if (state.phrase == Extras.DEFAULT_PHRASE) "" else state.phrase)
     }
+    Group {
+        ListRow("Strict mode", "You can't stop or loosen rules while focusing") {
+            Toggle(state.strict, !state.locked, "Strict mode") { change { setStrict(it) } }
+        }
+        ListRow("Type to unlock", "Emergency unlock asks you to type a sentence") {
+            Toggle(state.typeUnlock, !state.locked, "Type to unlock") { change { setTypeUnlock(it) } }
+        }
+        ListRow("Earn screen time", "30 focus minutes add 5 to daily limits, up to 30", last = true) {
+            Toggle(state.earnOn, !state.locked, "Earn screen time") { change { setEarn(it) } }
+        }
+    }
+    if (state.typeUnlock) OutlinedTextField(
+        value = phrase,
+        onValueChange = { phrase = it.take(80); change { setPhrase(phrase) } },
+        label = { Text("Your sentence") },
+        placeholder = { Text(Extras.DEFAULT_PHRASE) },
+        enabled = !state.locked,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun More(state: State, change: Change) {
+    val context = LocalContext.current
+    var privacy by remember { mutableStateOf(false) }
+    var examName by remember { mutableStateOf(state.exam?.name ?: "") }
 
     fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
@@ -217,22 +304,8 @@ private fun SettingsSection(state: State, change: Change) {
     }
 
     Tile {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Strict mode", style = MaterialTheme.typography.titleMedium)
-                Text("You can't stop or loosen rules while focusing.")
-            }
-            Switch(checked = state.strict, onCheckedChange = { change { setStrict(it) } }, enabled = !state.locked)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Earn screen time", style = MaterialTheme.typography.titleMedium)
-                Text("Every 30 focus minutes adds 5 minutes to daily limits, up to 30.")
-            }
-            Switch(checked = state.earnOn, onCheckedChange = { change { setEarn(it) } }, enabled = !state.locked)
-        }
         Label("Daily focus goal")
-        Choices(listOf(30 to "30 min", 60 to "1 h", 120 to "2 h", 240 to "4 h"), state.goal) { change { setGoal(it) } }
+        Segmented(listOf(30 to "30 min", 60 to "1 h", 120 to "2 h", 240 to "4 h"), state.goal) { change { setGoal(it) } }
     }
 
     Tile {
@@ -260,37 +333,14 @@ private fun SettingsSection(state: State, change: Change) {
     }
 
     Tile {
-        Label("Appearance")
-        Choices(listOf("system" to "System", "light" to "Light", "dark" to "Dark"), state.theme) { change { setTheme(it) } }
-        StylePicker(state, change)
-    }
-
-    Tile {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Type to unlock", style = MaterialTheme.typography.titleMedium)
-                Text("Emergency unlock asks you to type a sentence first.")
-            }
-            Switch(checked = state.typeUnlock, onCheckedChange = { change { setTypeUnlock(it) } }, enabled = !state.locked)
-        }
-        if (state.typeUnlock) OutlinedTextField(
-            value = phrase,
-            onValueChange = { phrase = it.take(80); change { setPhrase(phrase) } },
-            label = { Text("Your sentence") },
-            placeholder = { Text(Extras.DEFAULT_PHRASE) },
-            enabled = !state.locked,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-
-    PersonalCard(state, change)
-
-    Tile {
         Label("Backup")
         Text("Save your settings and history to a file, or bring them back.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { save.launch("focuslock-backup.json") }) { Text("Back up") }
-            OutlinedButton(onClick = { load.launch(arrayOf("*/*")) }, enabled = !state.locked && !state.sessionActive) { Text("Restore") }
+            OutlinedButton(
+                onClick = { load.launch(arrayOf("*/*")) },
+                enabled = !state.locked && !state.sessionActive,
+            ) { Text("Restore") }
         }
     }
 

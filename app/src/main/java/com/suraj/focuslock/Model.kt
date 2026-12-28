@@ -93,7 +93,7 @@ data class State(
     val exam: Exam? = null,
     val month: List<DayLog> = emptyList(),
     val presets: List<Preset> = emptyList(),
-    val accent: String = "lime",
+    val accent: String = "blue",
     val typeUnlock: Boolean = true,
     val phrase: String = Extras.DEFAULT_PHRASE,
     /** Minutes of the session that just finished, until the celebration is dismissed. */

@@ -1,5 +1,8 @@
 package com.suraj.focuslock
 
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -21,6 +24,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -50,6 +54,7 @@ class BlockScreen(
     private var passButton: Button? = null
     private var openAt = 0L
     private var player: MediaPlayer? = null
+    private var breathing: ObjectAnimator? = null
 
     /** Returns true when the screen newly appears, false when it only updates. */
     fun show(pkg: String, block: Block, state: State): Boolean {
@@ -69,19 +74,39 @@ class BlockScreen(
         }
         val size = dp(72)
         val name = state.userName.trim()
-        val title = heading(if (name.isEmpty()) "Not now." else "Not now,\n$name.", 40f)
+        val title = heading(if (name.isEmpty()) "Take a breath." else "Take a breath,\n$name.", 34f)
         val app = label(if (block.pause) appName else "$appName is locked", 17f)
-        val time = heading(remaining(block.until), 64f)
+        val time = label(remaining(block.until), 40f).apply {
+            typeface = context.resources.getFont(R.font.inter_light)
+            gravity = Gravity.CENTER
+            background = circle(Color.argb(30, 255, 255, 255))
+        }
+        // A slow breathing circle around the countdown.
+        val halo = FrameLayout(context).apply {
+            background = circle(Color.argb(20, 255, 255, 255))
+            addView(time, FrameLayout.LayoutParams(dp(150), dp(150), Gravity.CENTER))
+        }
+        breathing = ObjectAnimator.ofPropertyValuesHolder(
+            halo,
+            PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.1f),
+            PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.1f),
+        ).apply {
+            duration = 3000
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+        }
         val exam = state.exam?.let {
             val days = Analytics.daysUntil(it.day)
             if (days < 0) "" else " · $days days to ${it.name}"
         }.orEmpty()
         val task = if (state.sessionActive && state.task.isNotBlank()) " · ${state.task}" else ""
         val reason = label(block.reason + task + exam, 14f)
-        val message = label(state.message.ifBlank { "Your future self will thank you." }, 20f)
+        val message = label("“${state.message.ifBlank { "Your future self will thank you." }}”", 17f).apply {
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            background = rounded(Color.argb(30, 255, 255, 255), 20)
+        }
 
-        val accent = accentOf(state.accent).argb.toInt()
-        val home = pill("Back to home", INK, accent).apply {
+        val home = pill("Back to Home", Color.WHITE, NAVY).apply {
             setOnClickListener {
                 context.startActivity(
                     Intent(Intent.ACTION_MAIN)
@@ -90,7 +115,7 @@ class BlockScreen(
                 )
             }
         }
-        val pass = pill("", CORAL, INK).apply {
+        val pass = pill("", Color.argb(40, 255, 255, 255), Color.WHITE).apply {
             isEnabled = false
             setOnClickListener { onPass(pkg) }
         }
@@ -100,7 +125,7 @@ class BlockScreen(
             addView(label("Why? Choosing one unlocks and resets your streak.", 14f))
             val list = this
             listOf("Urgent message", "Work or study", "Something important", "Just bored").forEach { why ->
-                addView(pill(why, Color.WHITE, INK).apply {
+                addView(pill(why, Color.argb(40, 255, 255, 255), Color.WHITE).apply {
                     setOnClickListener {
                         if (state.typeUnlock) askPhrase(list, pkg, why, state.phrase)
                         else onUnlock(pkg, why)
@@ -108,7 +133,7 @@ class BlockScreen(
                 }, spaced())
             }
         }
-        val unlock = pill("Emergency unlock", CORAL, INK).apply {
+        val unlock = pill("Emergency unlock", Color.TRANSPARENT, Color.WHITE).apply {
             setOnClickListener {
                 visibility = View.GONE
                 reasons.visibility = View.VISIBLE
@@ -118,12 +143,15 @@ class BlockScreen(
         val layout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(CORAL)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(29, 21, 80), Color.rgb(74, 36, 132), Color.rgb(154, 58, 114)),
+            )
             setPadding(dp(32), dp(32), dp(32), dp(32))
             addView(icon, LinearLayout.LayoutParams(size, size))
             addView(title)
             addView(app)
-            addView(time)
+            addView(halo, LinearLayout.LayoutParams(dp(190), dp(190)).apply { topMargin = dp(20); bottomMargin = dp(20) })
             addView(reason)
             addView(message)
             addView(home, spaced())
@@ -149,6 +177,7 @@ class BlockScreen(
             addView(layout)
         }
         if (runCatching { windows.addView(scroll, params) }.isFailure) return false
+        breathing?.start()
         root = scroll
         countdown = time
         shownFor = key
@@ -168,13 +197,13 @@ class BlockScreen(
         list.removeAllViews()
         list.addView(label("Type this to unlock:", 14f))
         list.addView(heading(phrase, 20f))
-        val confirm = pill("Unlock", Color.WHITE, INK).apply {
+        val confirm = pill("Unlock", Color.WHITE, NAVY).apply {
             isEnabled = false
             alpha = 0.4f
             setOnClickListener { onUnlock(pkg, why) }
         }
         val input = EditText(context).apply {
-            setTextColor(INK)
+            setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             addTextChangedListener(object : TextWatcher {
@@ -194,6 +223,8 @@ class BlockScreen(
 
     fun hide() {
         val view = root ?: return
+        breathing?.cancel()
+        breathing = null
         stopSound()
         audio.abandonAudioFocusRequest(focus)
         runCatching { windows.removeView(view) }
@@ -247,7 +278,7 @@ class BlockScreen(
     }
 
     private fun heading(value: String, size: Float) = label(value, size).apply {
-        typeface = runCatching { context.resources.getFont(R.font.display) }.getOrDefault(Typeface.DEFAULT_BOLD)
+        typeface = runCatching { context.resources.getFont(R.font.inter_heavy) }.getOrDefault(Typeface.DEFAULT_BOLD)
     }
 
     private fun pill(value: String, fill: Int, ink: Int) = Button(context).apply {
@@ -266,7 +297,7 @@ class BlockScreen(
         LinearLayout.LayoutParams.MATCH_PARENT, dp(56),
     ).apply { topMargin = dp(10) }
 
-    private fun label(value: String, size: Float, color: Int = INK) =
+    private fun label(value: String, size: Float, color: Int = Color.WHITE) =
         TextView(context).apply {
             text = value
             textSize = size
@@ -275,10 +306,19 @@ class BlockScreen(
             setPadding(0, dp(8), 0, dp(8))
         }
 
+    private fun circle(color: Int) = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(color)
+    }
+
+    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+    }
+
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
 
     private companion object {
-        val INK = Color.rgb(14, 15, 19)
-        val CORAL = Color.rgb(255, 122, 102)
+        val NAVY = Color.rgb(28, 22, 80)
     }
 }

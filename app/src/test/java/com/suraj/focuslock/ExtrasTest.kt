@@ -13,6 +13,21 @@ class ExtrasTest {
         assertEquals(0, Extras.score(60, 0, 3, 0, 40, 20))
     }
 
+    @Test fun dialFollowsTheFinger() {
+        assertEquals(45, Extras.dialMinutes(10f, 0f, 30))
+        assertEquals(90, Extras.dialMinutes(0f, 10f, 60))
+        assertEquals(180, Extras.dialMinutes(1f, -10f, 175))
+        assertEquals(5, Extras.dialMinutes(-1f, -10f, 10))
+    }
+
+    @Test fun nextStartSkipsDaysNotChosen() {
+        // 28 December 2026 is a Monday.
+        val monday = java.time.LocalDateTime.of(2026, 12, 28, 10, 0)
+        assertEquals(60L, Extras.nextStart(Schedule(setOf(1), 11 * 60, 12 * 60), monday))
+        assertEquals(24L * 60 - 60, Extras.nextStart(Schedule(setOf(1, 2), 9 * 60, 12 * 60), monday))
+        assertNull(Extras.nextStart(Schedule(setOf(1), 11 * 60, 12 * 60, on = false), monday))
+    }
+
     @Test fun topHourAddsAcrossDays() {
         assertEquals(9, Extras.topHour(listOf(mapOf("9" to 20, "14" to 30), mapOf("9" to 25))))
         assertNull(Extras.topHour(listOf(emptyMap())))

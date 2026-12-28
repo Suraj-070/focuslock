@@ -1,13 +1,17 @@
 package com.suraj.focuslock
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
@@ -37,19 +41,33 @@ private fun FocusPatterns(state: State) {
         .groupBy({ it.key }, { it.value })
         .maxByOrNull { it.value.sum() }
 
-    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Tile(Modifier.weight(1f).fillMaxHeight(), Accented) {
-            Label("Best focus time")
-            Big(best?.let { clock(it * 60) } ?: "–")
-            Text(if (best == null) "Finish a session to see it." else "You focus most when you start around then.")
-        }
-        Tile(Modifier.weight(1f).fillMaxHeight(), Lilac) {
-            Label("Unlock pattern")
-            Big(weak?.let { clock(it * 60) } ?: "None")
-            Text(reason?.let { "Usually: ${it.key.lowercase()}" } ?: "No unlocks in 30 days.")
-        }
+    Group {
+        ListRow(
+            "Best focus time",
+            if (best == null) "Finish a session to see it" else "You focus most when you start then",
+            leading = { IconSquare(R.drawable.ic_today, Color(0xFF30D158)) },
+        ) { Text(best?.let { clock(it * 60) } ?: "–", color = Muted) }
+        ListRow(
+            "Unlock pattern",
+            reason?.let { "Usually: ${it.key.lowercase()}" } ?: "No unlocks in 30 days",
+            leading = { IconSquare(R.drawable.ic_lock, Color(0xFFFF9500)) },
+            last = true,
+        ) { Text(weak?.let { clock(it * 60) } ?: "None", color = Muted) }
     }
 }
+
+/** A thin bar showing one app's share of the largest. */
+@Composable
+private fun Meter(share: Float, color: Color) {
+    Box(
+        Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
+            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+    ) {
+        Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).fillMaxHeight().background(color))
+    }
+}
+
+private val appColors = listOf(0xFFFF3B30, 0xFFAF52DE, 0xFF0A84FF, 0xFFFF9500, 0xFF30D158)
 
 @Composable
 fun InsightsScreen(
@@ -66,74 +84,88 @@ fun InsightsScreen(
     val watched = state.watched
 
     Column(
-        modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+        modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Heading("Insights")
-        FocusPatterns(state)
+        Box(Modifier.padding(top = 12.dp)) { Heading("Insights") }
 
         if (watched.isEmpty() || choosing) {
-            Text("Which apps should we watch? Time, opens and hours are saved only on this phone.")
-            Tile {
-                apps.forEach { app ->
-                    val on = app.pkg in watched
-                    Row(
-                        Modifier.fillMaxWidth().clickable { change { setWatched(app.pkg, !on) } },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AppIcon(app, 36)
-                        Text(app.name, Modifier.weight(1f).padding(start = 12.dp))
-                        Switch(checked = on, onCheckedChange = { change { setWatched(app.pkg, it) } })
+            Text("Which apps should we watch? Time, opens and hours are saved only on this phone.", color = Muted)
+            // Stays open while ticking several apps, until Done is pressed.
+            LaunchedEffect(Unit) { choosing = true }
+            PrimaryButton("Done", enabled = watched.isNotEmpty()) { choosing = false }
+            Group {
+                apps.forEachIndexed { i, app ->
+                    ListRow(app.name, app.category, leading = { AppIcon(app, 32) }, last = i == apps.lastIndex) {
+                        Toggle(app.pkg in watched, description = "Watch ${app.name}") {
+                            change { setWatched(app.pkg, it) }
+                        }
                     }
                 }
             }
-            // Stays open while ticking several apps, until Done is pressed.
-            LaunchedEffect(Unit) { choosing = true }
-            Button(onClick = { choosing = false }, enabled = watched.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
-                Text("Done")
-            }
+            FocusPatterns(state)
         } else {
-            Choices(ranges, days) { days = it }
+            Segmented(ranges, days) { days = it }
 
             // Averages use finished days only, so a half-done today does not look like progress.
             val average = Analytics.average(history, watched, today - days, today - 1)
             val before = Analytics.average(history, watched, today - 2 * days, today - days - 1)
+            val series = Analytics.series(history, watched, today - days + 1, today)
 
-            Tile(color = Cobalt, ink = Color.White) {
-                Label("Daily average")
-                Big(average?.let { Analytics.duration(it) } ?: "Collecting")
-                Text(difference(average, before) ?: "Trends appear as more days are saved.")
-                val series = Analytics.series(history, watched, today - days + 1, today)
-            Chart(series, Accented, { dayLabel(today - days + 1 + it, series[it]) })
+            Tile {
+                Text("Daily average", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    average?.let { Analytics.duration(it) } ?: "Collecting",
+                    style = MaterialTheme.typography.displaySmall,
+                )
+                Text(
+                    difference(average, before) ?: "Trends appear as more days are saved.",
+                    color = if (average != null && before != null && average <= before) Good else Muted,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Chart(series, Color(0xFF0A84FF), { dayLabel(today - days + 1 + it, series[it]) }, average = average)
+            }
+
+            val ranked = watched
+                .map { it to (Analytics.average(history, setOf(it), today - days, today - 1) ?: 0) }
+                .sortedByDescending { it.second }
+            val top = ranked.firstOrNull()?.second?.coerceAtLeast(1) ?: 1
+            Group {
+                ranked.forEachIndexed { i, (pkg, minutes) ->
+                    val app = apps.firstOrNull { it.pkg == pkg }
+                    Row(
+                        Modifier.fillMaxWidth().clickable { open(pkg) }.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        AppIcon(app, 34)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(app?.name ?: pkg)
+                            Meter(minutes.toFloat() / top, Color(appColors[i % appColors.size]))
+                        }
+                        Text(Analytics.duration(minutes), color = Muted)
+                        Text("›", color = Muted)
+                    }
+                }
             }
 
             Analytics.weakSpot(history, watched, today - days, today)?.let {
-                Tile(color = Coral) {
-                    Label("Your weak spot")
-                    Big(hours(it))
-                    Text("You use your watched apps most in these hours.")
+                Surface(shape = MaterialTheme.shapes.large, color = Color.Transparent, contentColor = Color.White) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .background(Brush.linearGradient(listOf(Color(0xFF4B47D6), Color(0xFFA0369B))))
+                            .padding(18.dp),
+                    ) {
+                        Text("Weak spot: ${hours(it)}", style = MaterialTheme.typography.titleMedium)
+                        Text("You use your watched apps most then.")
+                    }
                 }
             }
 
-            watched.sortedByDescending { Analytics.average(history, setOf(it), today - days, today - 1) ?: 0 }
-                .forEach { pkg ->
-                    val app = apps.firstOrNull { it.pkg == pkg }
-                    val now = Analytics.average(history, setOf(pkg), today - days, today - 1)
-                    val was = Analytics.average(history, setOf(pkg), today - 2 * days, today - days - 1)
-                    Tile(Modifier.clickable { open(pkg) }) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            AppIcon(app)
-                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                                Text(app?.name ?: pkg, style = MaterialTheme.typography.titleMedium)
-                                Text(difference(now, was) ?: "Tap for details", style = MaterialTheme.typography.bodySmall)
-                            }
-                            Text(now?.let { Analytics.duration(it) } ?: "New", style = MaterialTheme.typography.titleLarge)
-                        }
-                    }
-                }
-
+            FocusPatterns(state)
             TextButton(onClick = { choosing = true }) { Text("Change watched apps") }
         }
+        Spacer(Modifier.height(TabBarSpace))
     }
 }
 
@@ -156,31 +188,43 @@ fun AppDetail(
     val since = state.lockedSince[pkg]
     val before = since?.let { Analytics.average(history, one, it - 30, it - 1) }
     val after = since?.let { Analytics.average(history, one, it, today - 1) }
+    val purple = Color(0xFFAF52DE)
 
     Column(
-        modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+        modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        TextButton(onClick = back) { Text("‹ Back") }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AppIcon(app, 56)
-            Column(Modifier.padding(start = 12.dp)) { Heading(name) }
+        TextButton(onClick = back) { Text("‹ Insights") }
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            AppIcon(app, 76)
+            Text(name, style = MaterialTheme.typography.headlineSmall)
         }
 
-        Tile(color = Cobalt, ink = Color.White) {
-            Label("Last 14 days")
-            val series = Analytics.series(history, one, today - 13, today)
-            Chart(series, Accented, { dayLabel(today - 13 + it, series[it]) })
-            Text("Today: ${Analytics.duration(history[today]?.get(pkg)?.minutes ?: 0)}")
+        Tile {
+            Label("Minutes a day")
+            // Starts at the first saved day, so missing history is not drawn as zero.
+            val first = (today - 27..today).firstOrNull { history[it]?.containsKey(pkg) == true } ?: today
+            val series = Analytics.series(history, one, first, today)
+            if (series.size < 2) Text("The line appears after a second day is saved.", color = Muted)
+            else {
+                LineChart(
+                    series, purple, since?.let { (it - first).toInt() },
+                    "Minutes a day, from ${series.first()} to ${series.last()}",
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("${series.size - 1} days ago", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("Today", color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Tile(Modifier.weight(1f), Lilac) {
-                Label("Per day")
+            Tile(Modifier.weight(1f)) {
+                Text("Per day", color = Muted, style = MaterialTheme.typography.bodySmall)
                 Big(average?.let { "$it m" } ?: "–")
             }
-            Tile(Modifier.weight(1f), Accented) {
-                Label("Opens a day")
+            Tile(Modifier.weight(1f)) {
+                Text("Opens a day", color = Muted, style = MaterialTheme.typography.bodySmall)
                 Big(opens?.toString() ?: "–")
             }
         }
@@ -191,34 +235,42 @@ fun AppDetail(
             val saved = (before - after) * (today - since).toInt()
             Text(
                 if (saved > 0) "About ${Analytics.duration(saved)} back since you added it."
-                else "No time saved yet."
+                else "No time saved yet.",
+                color = if (saved > 0) Good else Muted,
             )
         }
 
-        if (weak != null) {
-            val label = "$name lock"
-            val added = state.schedules.any { it.apps == one && it.start == weak * 60 }
-            Tile(color = Coral) {
-                Label("Weak spot")
-                Big(hours(weak))
-                Button(
-                    onClick = { change { addAppLock(pkg, label, weak * 60, (weak + 2) % 24 * 60) } },
-                    enabled = !added,
-                    colors = ButtonDefaults.buttonColors(Ink, Color.White),
-                ) { Text(if (added) "Lock added" else "Lock it every day then") }
-            }
-        }
-
         val limit = state.limits[pkg]
-        if (average != null) {
-            val suggestion = Analytics.suggestedLimit(average)
-            Tile {
-                Label("Daily limit")
-                Text(limit?.let { "Set to $it minutes a day." } ?: "Try $suggestion minutes a day.")
-                if (limit == null) Button(onClick = { change { setLimit(pkg, suggestion) } }) {
-                    Text("Set $suggestion minute limit")
+        val suggestion = average?.let { Analytics.suggestedLimit(it) }
+        Group {
+            if (weak != null) {
+                val added = state.schedules.any { it.apps == one && it.start == weak * 60 }
+                ListRow(
+                    "Lock ${hours(weak)}",
+                    "Your weak spot, every day",
+                    leading = { IconSquare(R.drawable.ic_lock, Color(0xFFFF9500)) },
+                ) {
+                    // Turning a lock off again is done under You, Schedules.
+                    Toggle(added, !added, "Lock these hours") {
+                        change { addAppLock(pkg, "$name lock", weak * 60, (weak + 2) % 24 * 60) }
+                    }
+                }
+            }
+            ListRow(
+                "Daily limit",
+                when {
+                    limit != null -> "$limit minutes a day"
+                    suggestion != null -> "Try $suggestion minutes"
+                    else -> "Set it in the Apps tab"
+                },
+                leading = { IconSquare(R.drawable.ic_today, Color(0xFF30D158)) },
+                last = true,
+            ) {
+                Toggle(limit != null, !(limit != null && state.locked) && (limit != null || suggestion != null), "Daily limit") {
+                    change { setLimit(pkg, if (it) suggestion ?: 30 else 0) }
                 }
             }
         }
+        Spacer(Modifier.height(TabBarSpace))
     }
 }

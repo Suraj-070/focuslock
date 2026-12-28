@@ -7,10 +7,10 @@ data class Preset(val name: String, val focus: Int, val rest: Int, val rounds: I
 data class Accent(val key: String, val name: String, val argb: Long, val level: Int)
 
 val accents = listOf(
-    Accent("lime", "Lime", 0xFFC8F54A, 1),
-    Accent("sky", "Sky", 0xFF7FD8FF, 2),
-    Accent("tangerine", "Tangerine", 0xFFFFB347, 3),
-    Accent("pink", "Bubblegum", 0xFFFF9AD5, 5),
+    Accent("blue", "Blue", 0xFF0A72E8, 1),
+    Accent("green", "Green", 0xFF1E8E3E, 2),
+    Accent("orange", "Orange", 0xFFC75300, 3),
+    Accent("pink", "Pink", 0xFFC9307A, 5),
 )
 
 fun accentOf(key: String) = accents.firstOrNull { it.key == key } ?: accents.first()
@@ -33,6 +33,29 @@ object Extras {
             else -> (15 - 15 * (watched - usual) / usual).coerceAtLeast(0)
         }
         return focus + calm + steady + apps
+    }
+
+    /**
+     * Minutes for a touch at ([dx], [dy]) from the middle of the dial. A full turn is 180 minutes,
+     * starting at the top. Crossing the top does not jump between the two ends.
+     */
+    fun dialMinutes(dx: Float, dy: Float, previous: Int): Int {
+        val degrees = (Math.toDegrees(kotlin.math.atan2(dx.toDouble(), -dy.toDouble())) + 360) % 360
+        val minutes = (Math.round(degrees / 2 / 5).toInt() * 5).coerceIn(5, 180)
+        return when {
+            previous - minutes > 90 -> 180
+            minutes - previous > 90 -> 5
+            else -> minutes
+        }
+    }
+
+    /** Minutes from now until the next start of a schedule that is on, or null. */
+    fun nextStart(schedule: Schedule, now: java.time.LocalDateTime): Long? {
+        if (!schedule.on) return null
+        val start = now.toLocalDate().atStartOfDay().plusMinutes(schedule.start.toLong())
+        return (0L..7L).map { start.plusDays(it) }
+            .firstOrNull { it.isAfter(now) && it.dayOfWeek.value in schedule.days }
+            ?.let { java.time.Duration.between(now, it).toMinutes() }
     }
 
     /** The hour with the largest total, or null if there is nothing yet. */

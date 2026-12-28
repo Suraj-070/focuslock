@@ -39,7 +39,7 @@ class Store(context: Context) {
             week = month.takeLast(7),
             month = month,
             presets = readPresets(),
-            accent = p.getString("accent", "lime")!!,
+            accent = p.getString("accent", "blue")!!,
             typeUnlock = p.getBoolean("typeUnlock", true),
             phrase = p.getString("phrase", "")!!.ifBlank { Extras.DEFAULT_PHRASE },
             celebrate = p.getInt("celebrate", 0),
@@ -244,6 +244,15 @@ class Store(context: Context) {
             DayLog(day, o.optInt("min"), o.optInt("att"), counts("apps"), counts("hours"), counts("reasons"), garden,
                 counts("focusHours"), counts("unlockHours"))
         }
+    }
+
+    /** Adds time to a single-round session that is running. */
+    fun addTime(minutes: Int) {
+        val end = p.getLong("end", 0)
+        if (end <= System.currentTimeMillis() || p.getInt("rounds", 1) > 1) return
+        p.edit().putLong("end", end + minutes * 60_000L)
+            .putInt("focusLength", p.getInt("focusLength", 0) + minutes)
+            .apply()
     }
 
     fun dismissCelebration() = p.edit().remove("celebrate").apply()
