@@ -16,7 +16,7 @@ import kotlin.math.abs
 private val ranges = listOf(7 to "Week", 30 to "Month", 90 to "3 months")
 
 /** "32 min less than the period before", or null without enough data. */
-private fun change(now: Int?, before: Int?): String? {
+private fun difference(now: Int?, before: Int?): String? {
     if (now == null || before == null) return null
     val diff = now - before
     return if (diff == 0) "Same as before" else "${Analytics.duration(abs(diff))} ${if (diff < 0) "less" else "more"} than before"
@@ -74,7 +74,7 @@ fun InsightsScreen(
             Tile(color = Cobalt, ink = Color.White) {
                 Label("Daily average")
                 Big(average?.let { Analytics.duration(it) } ?: "Collecting")
-                Text(change(average, before) ?: "Trends appear as more days are saved.")
+                Text(difference(average, before) ?: "Trends appear as more days are saved.")
                 Bars(Analytics.series(history, watched, today - days + 1, today), Lime)
             }
 
@@ -96,7 +96,7 @@ fun InsightsScreen(
                             AppIcon(app)
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                                 Text(app?.name ?: pkg, style = MaterialTheme.typography.titleMedium)
-                                Text(change(now, was) ?: "Tap for details", style = MaterialTheme.typography.bodySmall)
+                                Text(difference(now, was) ?: "Tap for details", style = MaterialTheme.typography.bodySmall)
                             }
                             Text(now?.let { Analytics.duration(it) } ?: "New", style = MaterialTheme.typography.titleLarge)
                         }
