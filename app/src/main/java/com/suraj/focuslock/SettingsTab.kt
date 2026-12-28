@@ -55,7 +55,9 @@ fun SettingsTab(modifier: Modifier, state: State, change: (Store.() -> Unit) -> 
             Switch(
                 checked = state.shorts,
                 enabled = !(state.shorts && state.locked),
-                onCheckedChange = { on -> if (on) disclose = true else change { setShorts(false) } },
+                onCheckedChange = { on ->
+                    if (on) { disclose = true } else { change { setShorts(false) } }
+                },
             )
         }
 
