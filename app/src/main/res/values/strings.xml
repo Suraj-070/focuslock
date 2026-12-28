@@ -1,6 +1,4 @@
 <resources>
     <string name="app_name">FocusLock</string>
     <string name="tile_name">Focus</string>
-    <string name="shorts_name">FocusLock Shorts and Reels blocker</string>
-    <string name="shorts_about">Looks for the Shorts or Reels player in YouTube and Instagram and goes back when it opens. Nothing is saved or sent.</string>
 </resources>

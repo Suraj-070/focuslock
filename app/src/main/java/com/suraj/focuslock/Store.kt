@@ -66,7 +66,6 @@ data class State(
     val streak: Int,
     val pause: Set<String> = emptySet(),
     val passes: Map<String, Long> = emptyMap(),
-    val shorts: Boolean = false,
     val theme: String = "system",
     val onboarded: Boolean = false,
     val freezes: Int = 0,
@@ -110,7 +109,6 @@ class Store(context: Context) {
             streak = currentStreak(),
             pause = p.getStringSet("pause", emptySet())!!.toSet(),
             passes = readMap("passes"),
-            shorts = shortsOn(),
             theme = p.getString("theme", "system")!!,
             onboarded = p.getBoolean("onboarded", false),
             freezes = p.getInt("freezes", 0),
@@ -219,8 +217,6 @@ class Store(context: Context) {
         p.edit().putString("passes", map.toString()).apply()
     }
 
-    fun shortsOn() = p.getBoolean("shorts", false)
-    fun setShorts(on: Boolean) = p.edit().putBoolean("shorts", on).apply()
     fun setTheme(theme: String) = p.edit().putString("theme", theme).apply()
     fun setOnboarded(done: Boolean) = p.edit().putBoolean("onboarded", done).apply()
 
