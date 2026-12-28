@@ -25,7 +25,11 @@ To share an APK: Build > Build App Bundle(s) / APK(s) > Build APK(s).
 | Usage.kt | Current app, today's usage, permission checks |
 | Store.kt | Saved rules, schedules, stats |
 | Apps.kt | App list and never-blocked apps |
-| Ui.kt | The four screens |
+| Ui.kt | Navigation and the Today screen |
+| Insights.kt, AppsScreen.kt, YouScreen.kt | The other screens |
+| Rules.kt, History.kt | Blocking and analytics logic (tested) |
+| Tracker.kt | Saves daily usage of watched apps |
+| Widget.kt, Backup.kt | Home screen widget, backup file |
 
 ## Extras
 - Profiles (Study, Work, Sleep), each with its own app list.
@@ -33,7 +37,12 @@ To share an APK: Build > Build App Bundle(s) / APK(s) > Build APK(s).
 - Quick Settings tile: starts a session with your last profile and length.
 - Block screen with your name, message, countdown and sound.
 
+- Insights for apps you choose to watch: daily average, trends, weak hours, before and after a lock.
+- Focus rounds with breaks, session task, daily goal, focus garden, earned screen time, bedtime mode, exam countdown.
+- Home screen widget and backup/restore.
+
 ## Limits
+- Android keeps detailed usage for only about a week, so longer trends build up from the day you start watching an app.
 - Strict mode locks the controls inside the app. Someone can still force stop or uninstall it from Settings.
 - Some phones (Xiaomi, Oppo, Vivo, Samsung) stop background apps. Set FocusLock's battery use to Unrestricted.
 - Changing the phone's clock affects timers.

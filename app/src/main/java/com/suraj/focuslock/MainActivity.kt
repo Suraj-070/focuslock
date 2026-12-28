@@ -29,5 +29,7 @@ class MainActivity : ComponentActivity() {
             wasStopped.value = true
         }
         BlockerService.sync(this)
+        Tracker.schedule(this)
+        FocusWidget.update(this)
     }
 }

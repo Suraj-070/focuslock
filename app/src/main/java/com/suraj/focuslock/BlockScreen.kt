@@ -22,8 +22,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-data class Block(val reason: String, val until: Long, val pause: Boolean = false)
-
 /** Full-screen overlay built from plain views, so it appears quickly and uses little memory. */
 class BlockScreen(
     private val context: Context,
@@ -67,14 +65,18 @@ class BlockScreen(
         }
         val size = dp(72)
         val name = state.userName.trim()
-        val title = label(if (name.isEmpty()) "Stay focused" else "Stay focused, $name", 28f)
-        val app = label(if (block.pause) appName else "$appName is blocked", 18f, Color.LTGRAY)
-        val time = label(remaining(block.until), 56f).apply { typeface = Typeface.DEFAULT_BOLD }
-        val reason = label(block.reason, 14f, Color.LTGRAY)
+        val title = heading(if (name.isEmpty()) "Not now." else "Not now,\n$name.", 40f)
+        val app = label(if (block.pause) appName else "$appName is locked", 17f)
+        val time = heading(remaining(block.until), 64f)
+        val exam = state.exam?.let {
+            val days = Analytics.daysUntil(it.day)
+            if (days < 0) "" else " · $days days to ${it.name}"
+        }.orEmpty()
+        val task = if (state.sessionActive && state.task.isNotBlank()) " · ${state.task}" else ""
+        val reason = label(block.reason + task + exam, 14f)
         val message = label(state.message.ifBlank { "Your future self will thank you." }, 20f)
 
-        val home = Button(context).apply {
-            text = "Go to home screen"
+        val home = pill("Back to home", INK, LIME).apply {
             setOnClickListener {
                 context.startActivity(
                     Intent(Intent.ACTION_MAIN)
@@ -83,7 +85,7 @@ class BlockScreen(
                 )
             }
         }
-        val pass = Button(context).apply {
+        val pass = pill("", CORAL, INK).apply {
             isEnabled = false
             setOnClickListener { onPass(pkg) }
         }
@@ -92,16 +94,12 @@ class BlockScreen(
             visibility = View.GONE
             addView(label("Why? Choosing one unlocks and resets your streak.", 14f))
             listOf("Urgent message", "Work or study", "Something important", "Just bored").forEach { why ->
-                addView(Button(context).apply {
-                    text = why
+                addView(pill(why, Color.WHITE, INK).apply {
                     setOnClickListener { onUnlock(pkg, why) }
-                })
+                }, spaced())
             }
         }
-        val unlock = Button(context).apply {
-            text = "Emergency unlock"
-            setTextColor(Color.rgb(252, 165, 165))
-            setBackgroundColor(Color.TRANSPARENT)
+        val unlock = pill("Emergency unlock", CORAL, INK).apply {
             setOnClickListener {
                 visibility = View.GONE
                 reasons.visibility = View.VISIBLE
@@ -111,10 +109,7 @@ class BlockScreen(
         val layout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.rgb(49, 46, 129), Color.rgb(10, 10, 25)),
-            )
+            setBackgroundColor(CORAL)
             setPadding(dp(32), dp(32), dp(32), dp(32))
             addView(icon, LinearLayout.LayoutParams(size, size))
             addView(title)
@@ -122,11 +117,11 @@ class BlockScreen(
             addView(time)
             addView(reason)
             addView(message)
-            addView(home)
+            addView(home, spaced())
             if (block.pause) {
-                addView(pass)
+                addView(pass, spaced())
             } else {
-                addView(unlock)
+                addView(unlock, spaced())
                 addView(reasons)
             }
         }
@@ -211,7 +206,27 @@ class BlockScreen(
         else "%d:%02d".format(s / 60, s % 60)
     }
 
-    private fun label(value: String, size: Float, color: Int = Color.WHITE) =
+    private fun heading(value: String, size: Float) = label(value, size).apply {
+        typeface = runCatching { context.resources.getFont(R.font.display) }.getOrDefault(Typeface.DEFAULT_BOLD)
+    }
+
+    private fun pill(value: String, fill: Int, ink: Int) = Button(context).apply {
+        text = value
+        isAllCaps = false
+        textSize = 16f
+        setTextColor(ink)
+        stateListAnimator = null
+        background = GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = dp(32).toFloat()
+        }
+    }
+
+    private fun spaced() = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT, dp(56),
+    ).apply { topMargin = dp(10) }
+
+    private fun label(value: String, size: Float, color: Int = INK) =
         TextView(context).apply {
             text = value
             textSize = size
@@ -221,4 +236,10 @@ class BlockScreen(
         }
 
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
+
+    private companion object {
+        val INK = Color.rgb(14, 15, 19)
+        val LIME = Color.rgb(200, 245, 74)
+        val CORAL = Color.rgb(255, 122, 102)
+    }
 }

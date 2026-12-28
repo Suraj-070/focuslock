@@ -5,84 +5,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.ZoneId
-
-/** days: 1 = Monday ... 7 = Sunday. start and end are minutes after midnight. */
-val profileNames = listOf("Study", "Work", "Sleep")
-
-data class Schedule(
-    val days: Set<Int>,
-    val start: Int,
-    val end: Int,
-    val on: Boolean = true,
-    val profile: String = "Study",
-) {
-    /** When the current run of this schedule finishes. Call only while active. */
-    fun endsAt(now: LocalDateTime = LocalDateTime.now()): Long {
-        var at = now.toLocalDate().atStartOfDay().plusMinutes(end.toLong())
-        if (!at.isAfter(now)) at = at.plusDays(1)
-        return at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    }
-
-    fun isActive(now: LocalDateTime = LocalDateTime.now()): Boolean {
-        if (!on) return false
-        val minute = now.hour * 60 + now.minute
-        val today = now.dayOfWeek.value
-        val yesterday = if (today == 1) 7 else today - 1
-        return if (start < end) {
-            today in days && minute >= start && minute < end
-        } else { // runs past midnight; the day chosen is the day it starts
-            (today in days && minute >= start) || (yesterday in days && minute < end)
-        }
-    }
-}
-
-data class DayLog(
-    val day: Long,
-    val minutes: Int = 0,
-    val attempts: Int = 0,
-    val apps: Map<String, Int> = emptyMap(),
-    val hours: Map<String, Int> = emptyMap(),
-    val reasons: Map<String, Int> = emptyMap(),
-)
-
-data class State(
-    val profiles: Map<String, Set<String>>,
-    val profile: String,
-    val sessionProfile: String,
-    val minutes: Int,
-    val unlocked: Map<String, Long>,
-    val unlocks: Int,
-    val userName: String,
-    val message: String,
-    val sound: String,
-    val sessionEnd: Long,
-    val strict: Boolean,
-    val schedules: List<Schedule>,
-    val limits: Map<String, Int>,
-    val attempts: Int,
-    val sessions: Int,
-    val focusMinutes: Int,
-    val streak: Int,
-    val pause: Set<String> = emptySet(),
-    val passes: Map<String, Long> = emptyMap(),
-    val theme: String = "system",
-    val onboarded: Boolean = false,
-    val freezes: Int = 0,
-    val best: Int = 0,
-    val week: List<DayLog> = emptyList(),
-) {
-    val sessionActive get() = sessionEnd > System.currentTimeMillis()
-    val scheduleActive get() = schedules.any { it.isActive() }
-    val blocked: Set<String> get() = profiles[profile].orEmpty()
-
-    /** True if this profile is being enforced right now. */
-    fun inUse(name: String) =
-        (sessionActive && sessionProfile == name) || schedules.any { it.profile == name && it.isActive() }
-    /** Strict mode: while focusing, rules can be tightened but not loosened. */
-    val locked get() = strict && (sessionActive || scheduleActive)
-    val needsService get() = sessionActive || schedules.any { it.on } || limits.isNotEmpty() || pause.isNotEmpty()
-}
 
 class Store(context: Context) {
     private val p = context.applicationContext.getSharedPreferences("focus", Context.MODE_PRIVATE)
@@ -114,6 +36,16 @@ class Store(context: Context) {
             freezes = p.getInt("freezes", 0),
             best = maxOf(p.getInt("best", 0), p.getInt("streak", 0)),
             week = readWeek(),
+            sessionStart = p.getLong("start", 0),
+            focusLength = p.getInt("focusLength", 0),
+            breakLength = p.getInt("breakLength", 0),
+            rounds = p.getInt("rounds", 1),
+            task = p.getString("task", "")!!,
+            goal = p.getInt("goal", 60),
+            earnOn = p.getBoolean("earn", false),
+            watched = p.getStringSet("watched", emptySet())!!.toSet(),
+            lockedSince = readMap("lockedSince"),
+            exam = p.getString("examName", null)?.let { Exam(it, p.getLong("examDay", 0)) },
         )
     }
 
@@ -139,7 +71,7 @@ class Store(context: Context) {
 
     /** Ends any timer, opens this app for a while and resets the streak. */
     fun emergencyUnlock(pkg: String?, reason: String) {
-        stopSession()
+        stopSession(broken = true)
         log { count(it, "reasons", reason) }
         if (pkg != null) {
             val map = JSONObject(p.getString("unlocked", "{}")!!)
@@ -152,27 +84,36 @@ class Store(context: Context) {
 
     fun setStrict(value: Boolean) = p.edit().putBoolean("strict", value).apply()
 
-    fun startSession(minutes: Int) {
+    /** [minutes] is one round of focus. Breaks only happen with more than one round. */
+    fun startSession(minutes: Int, rounds: Int = 1, breakMinutes: Int = 5, task: String = "") {
         val now = System.currentTimeMillis()
-        p.edit().putLong("start", now).putLong("end", now + minutes * 60_000L)
+        val total = minutes * rounds + breakMinutes * (rounds - 1)
+        p.edit().putLong("start", now).putLong("end", now + total * 60_000L)
             .putInt("lastMinutes", minutes)
+            .putInt("focusLength", minutes)
+            .putInt("breakLength", breakMinutes)
+            .putInt("rounds", rounds)
+            .putString("task", task)
             .putString("sessionProfile", p.getString("profile", "Study")!!)
             .apply()
     }
 
-    fun stopSession() = finish(System.currentTimeMillis())
+    fun stopSession(broken: Boolean = false) = finish(System.currentTimeMillis(), broken)
 
     /** Records a session that has run out. */
     private fun settle() {
         val end = p.getLong("end", 0)
-        if (end != 0L && end <= System.currentTimeMillis()) finish(end)
+        if (end != 0L && end <= System.currentTimeMillis()) finish(end, false)
     }
 
-    private fun finish(at: Long) {
+    private fun finish(at: Long, broken: Boolean) {
         val start = p.getLong("start", 0)
         if (start == 0L) return
-        val minutes = ((at - start) / 60_000L).toInt().coerceAtLeast(0)
-        val edit = p.edit().remove("start").remove("end")
+        val focused = Rules.focused(
+            at - start, p.getInt("focusLength", 0), p.getInt("breakLength", 0), p.getInt("rounds", 1),
+        )
+        val minutes = (focused / 60_000L).toInt()
+        val edit = p.edit().remove("start").remove("end").remove("task")
         if (minutes > 0) {
             val today = LocalDate.now().toEpochDay()
             val old = p.getInt("streak", 0)
@@ -185,8 +126,45 @@ class Store(context: Context) {
                 .putInt("freezes", Rules.freezesAfterSession(freezes, old, last, today))
                 .putInt("best", maxOf(p.getInt("best", 0), streak))
                 .putLong("lastDay", today)
-            log { it.put("min", it.optInt("min") + minutes) }
         }
+        edit.apply()
+        if (minutes > 0 || broken) log {
+            it.put("min", it.optInt("min") + minutes)
+            // A plant for each real session, a wilted one (0) for each broken session.
+            if (broken || minutes >= 10) {
+                val garden = it.optJSONArray("garden") ?: JSONArray()
+                garden.put(if (broken) 0 else minutes)
+                it.put("garden", garden)
+            }
+        }
+    }
+
+    fun setGoal(minutes: Int) = p.edit().putInt("goal", minutes).apply()
+    fun setEarn(on: Boolean) = p.edit().putBoolean("earn", on).apply()
+
+    fun setWatched(pkg: String, on: Boolean) {
+        val set = p.getStringSet("watched", emptySet())!!.toMutableSet()
+        if (on) set.add(pkg) else set.remove(pkg)
+        p.edit().putStringSet("watched", set).apply()
+    }
+
+    /** Remembers when an app was first restricted, to compare before and after. */
+    private fun markLocked(pkg: String) {
+        val map = JSONObject(p.getString("lockedSince", "{}")!!)
+        if (map.has(pkg)) return
+        map.put(pkg, LocalDate.now().toEpochDay())
+        p.edit().putString("lockedSince", map.toString()).apply()
+    }
+
+    fun addAppLock(pkg: String, label: String, start: Int, end: Int) {
+        setSchedules(readSchedules() + Schedule((1..7).toSet(), start, end, apps = setOf(pkg), label = label))
+        markLocked(pkg)
+    }
+
+    fun setExam(exam: Exam?) {
+        val edit = p.edit()
+        if (exam == null) edit.remove("examName").remove("examDay")
+        else edit.putString("examName", exam.name).putLong("examDay", exam.day)
         edit.apply()
     }
 
@@ -246,7 +224,9 @@ class Store(context: Context) {
                 val g = o.optJSONObject(group) ?: return emptyMap()
                 return g.keys().asSequence().associateWith { g.getInt(it) }
             }
-            DayLog(day, o.optInt("min"), o.optInt("att"), counts("apps"), counts("hours"), counts("reasons"))
+            val g = o.optJSONArray("garden")
+            val garden = if (g == null) emptyList() else (0 until g.length()).map { g.getInt(it) }
+            DayLog(day, o.optInt("min"), o.optInt("att"), counts("apps"), counts("hours"), counts("reasons"), garden)
         }
     }
 
@@ -257,6 +237,7 @@ class Store(context: Context) {
                 JSONObject().put("days", JSONArray(it.days.toList()))
                     .put("start", it.start).put("end", it.end).put("on", it.on)
                     .put("profile", it.profile)
+                    .put("apps", JSONArray(it.apps.toList())).put("label", it.label)
             )
         }
         p.edit().putString("schedules", array.toString()).apply()
@@ -273,6 +254,9 @@ class Store(context: Context) {
                 end = o.getInt("end"),
                 on = o.getBoolean("on"),
                 profile = o.optString("profile", "Study"),
+                apps = o.optJSONArray("apps")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
+                    .orEmpty(),
+                label = o.optString("label", ""),
             )
         }
     }
@@ -282,6 +266,7 @@ class Store(context: Context) {
         val o = JSONObject(p.getString("limits", "{}")!!)
         if (minutes <= 0) o.remove(pkg) else o.put(pkg, minutes)
         p.edit().putString("limits", o.toString()).apply()
+        if (minutes > 0) markLocked(pkg)
     }
 
     private fun readLimits(): Map<String, Int> = readMap("limits").mapValues { it.value.toInt() }

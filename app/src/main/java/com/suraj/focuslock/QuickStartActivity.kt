@@ -24,6 +24,7 @@ class QuickStartActivity : Activity() {
             }
         }
         BlockerService.sync(this)
+        FocusWidget.update(this)
         finish()
     }
 

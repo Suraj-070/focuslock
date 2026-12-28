@@ -51,6 +51,7 @@ class BlockerService : Service() {
             onUnlock = { pkg, reason ->
                 store.emergencyUnlock(pkg, reason)
                 screen.hide()
+                FocusWidget.update(this)
             },
             onPass = { pkg ->
                 store.pass(pkg)

@@ -4,6 +4,9 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 
+/** Where a session is: which round, whether it is a break, and when this part ends. */
+data class Phase(val rest: Boolean, val round: Int, val endsAt: Long)
+
 /** The blocking and streak decisions, kept free of Android code so they can be tested. */
 object Rules {
     fun block(
@@ -17,14 +20,16 @@ object Rules {
         val time = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), zone)
 
         if (state.sessionEnd > now && pkg in state.profiles[state.sessionProfile].orEmpty()) {
-            return Block("${state.sessionProfile} focus session", state.sessionEnd)
+            val phase = state.phase(now)
+            if (!phase.rest) return Block("${state.sessionProfile} focus session", phase.endsAt)
         }
-        val schedule = state.schedules.firstOrNull {
-            it.isActive(time) && pkg in state.profiles[it.profile].orEmpty()
+        val schedule = state.schedules.firstOrNull { it.isActive(time) && pkg in state.appsOf(it) }
+        if (schedule != null) {
+            val name = schedule.label.ifBlank { "${schedule.profile} schedule" }
+            return Block(name, schedule.endsAt(time))
         }
-        if (schedule != null) return Block("${schedule.profile} schedule", schedule.endsAt(time))
 
-        val limit = state.limits[pkg]
+        val limit = state.limits[pkg]?.plus(state.bonus)
         if (limit != null && usedToday() >= limit * 60_000L) {
             val midnight = time.toLocalDate().plusDays(1).atStartOfDay(zone)
             return Block("Daily limit of $limit minutes reached", midnight.toInstant().toEpochMilli())
@@ -34,6 +39,33 @@ object Rules {
         }
         return null
     }
+
+    /** Sessions alternate focus and break, starting and ending with focus. Lengths are minutes. */
+    fun phase(now: Long, start: Long, end: Long, focus: Int, rest: Int, rounds: Int): Phase {
+        if (rounds <= 1 || focus <= 0 || rest <= 0) return Phase(false, 1, end)
+        val focusMs = focus * 60_000L
+        val cycle = focusMs + rest * 60_000L
+        val passed = (now - start).coerceAtLeast(0)
+        val index = (passed / cycle).toInt().coerceAtMost(rounds - 1)
+        val into = passed - index * cycle
+        val cycleStart = start + index * cycle
+        return if (into < focusMs || index == rounds - 1) {
+            Phase(false, index + 1, cycleStart + focusMs)
+        } else {
+            Phase(true, index + 1, cycleStart + cycle)
+        }
+    }
+
+    /** Milliseconds of actual focus in the first [passed] milliseconds; breaks do not count. */
+    fun focused(passed: Long, focus: Int, rest: Int, rounds: Int): Long {
+        if (rounds <= 1 || focus <= 0 || rest <= 0) return passed.coerceAtLeast(0)
+        val focusMs = focus * 60_000L
+        val cycle = focusMs + rest * 60_000L
+        return (0 until rounds).sumOf { (passed - it * cycle).coerceIn(0, focusMs) }
+    }
+
+    /** 5 bonus minutes for every 30 focused today, up to 30. */
+    fun earned(todayFocusMinutes: Int) = (todayFocusMinutes / 30 * 5).coerceAtMost(30)
 
     /** A freeze covers exactly one missed day. */
     private fun freezeCovers(lastDay: Long, today: Long, freezes: Int) =
