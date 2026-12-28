@@ -13,10 +13,14 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -76,7 +80,8 @@ class BlockScreen(
         val reason = label(block.reason + task + exam, 14f)
         val message = label(state.message.ifBlank { "Your future self will thank you." }, 20f)
 
-        val home = pill("Back to home", INK, LIME).apply {
+        val accent = accentOf(state.accent).argb.toInt()
+        val home = pill("Back to home", INK, accent).apply {
             setOnClickListener {
                 context.startActivity(
                     Intent(Intent.ACTION_MAIN)
@@ -93,9 +98,13 @@ class BlockScreen(
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
             addView(label("Why? Choosing one unlocks and resets your streak.", 14f))
+            val list = this
             listOf("Urgent message", "Work or study", "Something important", "Just bored").forEach { why ->
                 addView(pill(why, Color.WHITE, INK).apply {
-                    setOnClickListener { onUnlock(pkg, why) }
+                    setOnClickListener {
+                        if (state.typeUnlock) askPhrase(list, pkg, why, state.phrase)
+                        else onUnlock(pkg, why)
+                    }
                 }, spaced())
             }
         }
@@ -131,7 +140,9 @@ class BlockScreen(
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.OPAQUE,
-        )
+        ).apply {
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        }
         // Scrolls on small phones when the reason list is open.
         val scroll = ScrollView(context).apply {
             isFillViewport = true
@@ -150,6 +161,35 @@ class BlockScreen(
             play(state.sound)
         }
         return true
+    }
+
+    /** Replaces the reasons with a sentence that has to be typed out. */
+    private fun askPhrase(list: LinearLayout, pkg: String, why: String, phrase: String) {
+        list.removeAllViews()
+        list.addView(label("Type this to unlock:", 14f))
+        list.addView(heading(phrase, 20f))
+        val confirm = pill("Unlock", Color.WHITE, INK).apply {
+            isEnabled = false
+            alpha = 0.4f
+            setOnClickListener { onUnlock(pkg, why) }
+        }
+        val input = EditText(context).apply {
+            setTextColor(INK)
+            gravity = Gravity.CENTER
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    val ok = Extras.matches(s.toString(), phrase)
+                    confirm.isEnabled = ok
+                    confirm.alpha = if (ok) 1f else 0.4f
+                }
+            })
+        }
+        list.addView(input, spaced())
+        list.addView(confirm, spaced())
+        input.requestFocus()
     }
 
     fun hide() {
@@ -239,7 +279,6 @@ class BlockScreen(
 
     private companion object {
         val INK = Color.rgb(14, 15, 19)
-        val LIME = Color.rgb(200, 245, 74)
         val CORAL = Color.rgb(255, 122, 102)
     }
 }

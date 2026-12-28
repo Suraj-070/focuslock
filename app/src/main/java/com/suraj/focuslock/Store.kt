@@ -11,6 +11,7 @@ class Store(context: Context) {
 
     fun state(): State {
         settle()
+        val month = readDays(30)
         return State(
             profiles = profileNames.associateWith { readProfile(it) },
             profile = p.getString("profile", "Study")!!,
@@ -35,7 +36,13 @@ class Store(context: Context) {
             onboarded = p.getBoolean("onboarded", false),
             freezes = p.getInt("freezes", 0),
             best = maxOf(p.getInt("best", 0), p.getInt("streak", 0)),
-            week = readWeek(),
+            week = month.takeLast(7),
+            month = month,
+            presets = readPresets(),
+            accent = p.getString("accent", "lime")!!,
+            typeUnlock = p.getBoolean("typeUnlock", true),
+            phrase = p.getString("phrase", "")!!.ifBlank { Extras.DEFAULT_PHRASE },
+            celebrate = p.getInt("celebrate", 0),
             sessionStart = p.getLong("start", 0),
             focusLength = p.getInt("focusLength", 0),
             breakLength = p.getInt("breakLength", 0),
@@ -72,7 +79,10 @@ class Store(context: Context) {
     /** Ends any timer, opens this app for a while and resets the streak. */
     fun emergencyUnlock(pkg: String?, reason: String) {
         stopSession(broken = true)
-        log { count(it, "reasons", reason) }
+        log {
+            count(it, "reasons", reason)
+            count(it, "unlockHours", LocalDateTime.now().hour.toString())
+        }
         if (pkg != null) {
             val map = JSONObject(p.getString("unlocked", "{}")!!)
             map.put(pkg, System.currentTimeMillis() + UNLOCK_MINUTES * 60_000L)
@@ -103,10 +113,10 @@ class Store(context: Context) {
     /** Records a session that has run out. */
     private fun settle() {
         val end = p.getLong("end", 0)
-        if (end != 0L && end <= System.currentTimeMillis()) finish(end, false)
+        if (end != 0L && end <= System.currentTimeMillis()) finish(end, false, natural = true)
     }
 
-    private fun finish(at: Long, broken: Boolean) {
+    private fun finish(at: Long, broken: Boolean, natural: Boolean = false) {
         val start = p.getLong("start", 0)
         if (start == 0L) return
         val focused = Rules.focused(
@@ -127,9 +137,14 @@ class Store(context: Context) {
                 .putInt("best", maxOf(p.getInt("best", 0), streak))
                 .putLong("lastDay", today)
         }
+        if (natural && minutes >= 10) edit.putInt("celebrate", minutes)
         edit.apply()
+        val hour = java.time.Instant.ofEpochMilli(start).atZone(java.time.ZoneId.systemDefault()).hour
         if (minutes > 0 || broken) log {
             it.put("min", it.optInt("min") + minutes)
+            val hours = it.optJSONObject("focusHours") ?: JSONObject()
+            hours.put(hour.toString(), hours.optInt(hour.toString()) + minutes)
+            it.put("focusHours", hours)
             // A plant for each real session, a wilted one (0) for each broken session.
             if (broken || minutes >= 10) {
                 val garden = it.optJSONArray("garden") ?: JSONArray()
@@ -215,10 +230,10 @@ class Store(context: Context) {
         entry.put(group, o)
     }
 
-    private fun readWeek(): List<DayLog> {
+    private fun readDays(count: Int): List<DayLog> {
         val all = JSONObject(p.getString("log", "{}")!!)
         val today = LocalDate.now().toEpochDay()
-        return (today - 6..today).map { day ->
+        return (today - count + 1..today).map { day ->
             val o = all.optJSONObject(day.toString()) ?: JSONObject()
             fun counts(group: String): Map<String, Int> {
                 val g = o.optJSONObject(group) ?: return emptyMap()
@@ -226,7 +241,50 @@ class Store(context: Context) {
             }
             val g = o.optJSONArray("garden")
             val garden = if (g == null) emptyList() else (0 until g.length()).map { g.getInt(it) }
-            DayLog(day, o.optInt("min"), o.optInt("att"), counts("apps"), counts("hours"), counts("reasons"), garden)
+            DayLog(day, o.optInt("min"), o.optInt("att"), counts("apps"), counts("hours"), counts("reasons"), garden,
+                counts("focusHours"), counts("unlockHours"))
+        }
+    }
+
+    fun dismissCelebration() = p.edit().remove("celebrate").apply()
+    fun setAccent(key: String) = p.edit().putString("accent", key).apply()
+    fun setTypeUnlock(on: Boolean) = p.edit().putBoolean("typeUnlock", on).apply()
+    fun setPhrase(text: String) = p.edit().putString("phrase", text).apply()
+
+    fun blockAll(pkgs: List<String>) {
+        val name = p.getString("profile", "Study")!!
+        p.edit().putStringSet("apps_$name", readProfile(name) + pkgs).apply()
+    }
+
+    /** Turns the answers from setup into starting rules. [social] is the installed social apps. */
+    fun applyGoals(study: Boolean, scroll: Boolean, sleep: Boolean, social: List<String>) {
+        if (study) {
+            setGoal(120)
+            p.edit().putStringSet("apps_Study", readProfile("Study") + social).apply()
+        }
+        if (scroll) social.forEach { setWatched(it, true); setPause(it, true) }
+        if (sleep) {
+            p.edit().putStringSet("apps_Sleep", readProfile("Sleep") + social).apply()
+            if (readSchedules().none { it.label == "Bedtime" }) setSchedules(
+                readSchedules() +
+                    Schedule((1..7).toSet(), 22 * 60 + 30, 6 * 60 + 30, profile = "Sleep", label = "Bedtime")
+            )
+        }
+    }
+
+    fun setPresets(list: List<Preset>) {
+        val array = JSONArray()
+        list.forEach { array.put(JSONArray().put(it.name).put(it.focus).put(it.rest).put(it.rounds)) }
+        p.edit().putString("presets", array.toString()).apply()
+    }
+
+    private fun readPresets(): List<Preset> {
+        val text = p.getString("presets", null)
+            ?: return listOf(Preset("Deep study", 50, 10, 3), Preset("Pomodoro", 25, 5, 4))
+        val array = JSONArray(text)
+        return (0 until array.length()).map {
+            val a = array.getJSONArray(it)
+            Preset(a.getString(0), a.getInt(1), a.getInt(2), a.getInt(3))
         }
     }
 

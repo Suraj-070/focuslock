@@ -22,8 +22,14 @@ private class Step(
 )
 
 @Composable
-fun Onboarding(resumes: Int, finish: () -> Unit) {
+fun Onboarding(resumes: Int, apps: List<AppInfo>, change: Change) {
     val context = LocalContext.current
+    var askGoals by remember { mutableStateOf(false) }
+    if (askGoals) {
+        Goals(apps, change)
+        return
+    }
+    val finish = { change { setOnboarded(true) } }
     var index by remember { mutableIntStateOf(0) }
     val own = Uri.parse("package:${context.packageName}")
     val steps = remember(resumes) {
@@ -62,10 +68,39 @@ fun Onboarding(resumes: Int, finish: () -> Unit) {
             }
         }
         Button(
-            onClick = { if (index == steps.lastIndex) finish() else index++ },
+            onClick = { if (index == steps.lastIndex) askGoals = true else index++ },
             enabled = step.done || !step.required,
             modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (index == steps.lastIndex) "Start using FocusLock" else "Next") }
-        TextButton(onClick = finish) { Text("Skip setup") }
+        ) { Text("Next") }
+        TextButton(onClick = { finish() }) { Text("Skip setup") }
+    }
+}
+
+@Composable
+private fun Goals(apps: List<AppInfo>, change: Change) {
+    var study by remember { mutableStateOf(false) }
+    var scroll by remember { mutableStateOf(false) }
+    var sleep by remember { mutableStateOf(false) }
+    val social = apps.filter { it.category == "Social" || it.category == "Video" }.map { it.pkg }
+
+    Column(
+        Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+    ) {
+        Heading("What do you want?")
+        Text("Pick any. We set up starting rules that you can change later.")
+        Pill("Study more", Modifier.fillMaxWidth(), selected = study) { study = !study }
+        if (study) Text("2 hour daily goal, and social and video apps blocked in Study sessions.")
+        Pill("Scroll less", Modifier.fillMaxWidth(), selected = scroll) { scroll = !scroll }
+        if (scroll) Text("Social and video apps watched, with a 10 second pause before opening.")
+        Pill("Sleep better", Modifier.fillMaxWidth(), selected = sleep) { sleep = !sleep }
+        if (sleep) Text("Social and video apps locked from 22:30 to 06:30.")
+        if (apps.isEmpty()) Text("Finding your apps…")
+        Pill("Start using FocusLock", Modifier.fillMaxWidth(), enabled = apps.isNotEmpty()) {
+            change {
+                applyGoals(study, scroll, sleep, social)
+                setOnboarded(true)
+            }
+        }
     }
 }

@@ -13,6 +13,8 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -27,6 +29,12 @@ val Coral = Color(0xFFFF7A66)
 val Lilac = Color(0xFFB9A7FF)
 
 val Display = FontFamily(Font(R.font.display))
+
+private val LocalAccent = staticCompositionLocalOf { Lime }
+
+/** The colour theme the user picked. */
+val Accented: Color
+    @Composable get() = LocalAccent.current
 
 private val light = lightColorScheme(
     primary = Ink,
@@ -69,7 +77,8 @@ private val type = base.copy(
 private val shapes = Shapes(medium = RoundedCornerShape(24.dp), large = RoundedCornerShape(28.dp))
 
 @Composable
-fun FocusTheme(choice: String, content: @Composable () -> Unit) {
+fun FocusTheme(choice: String, accent: String, content: @Composable () -> Unit) {
+    val tint = Color(accentOf(accent).argb)
     val isDark = when (choice) {
         "light" -> false
         "dark" -> true
@@ -81,11 +90,11 @@ fun FocusTheme(choice: String, content: @Composable () -> Unit) {
         val style = SystemBarStyle.auto(TRANSPARENT, TRANSPARENT) { isDark }
         activity?.enableEdgeToEdge(style, style)
     }
-    MaterialTheme(
-        colorScheme = if (isDark) dark else light,
-        typography = type,
-        shapes = shapes,
-    ) {
-        Surface(content = content)
+    val colors = if (isDark) dark.copy(primary = tint, onSecondaryContainer = tint)
+    else light.copy(secondaryContainer = tint)
+    CompositionLocalProvider(LocalAccent provides tint) {
+        MaterialTheme(colorScheme = colors, typography = type, shapes = shapes) {
+            Surface(content = content)
+        }
     }
 }

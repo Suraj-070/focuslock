@@ -49,6 +49,9 @@ data class DayLog(
     val reasons: Map<String, Int> = emptyMap(),
     /** One entry per finished session: its minutes, or 0 for one that was broken. */
     val garden: List<Int> = emptyList(),
+    /** Focus minutes by the hour a session started, and emergency unlocks by hour. */
+    val focusHours: Map<String, Int> = emptyMap(),
+    val unlockHours: Map<String, Int> = emptyMap(),
 )
 
 data class Exam(val name: String, val day: Long)
@@ -88,6 +91,13 @@ data class State(
     val watched: Set<String> = emptySet(),
     val lockedSince: Map<String, Long> = emptyMap(),
     val exam: Exam? = null,
+    val month: List<DayLog> = emptyList(),
+    val presets: List<Preset> = emptyList(),
+    val accent: String = "lime",
+    val typeUnlock: Boolean = true,
+    val phrase: String = Extras.DEFAULT_PHRASE,
+    /** Minutes of the session that just finished, until the celebration is dismissed. */
+    val celebrate: Int = 0,
 ) {
     val sessionActive get() = sessionEnd > System.currentTimeMillis()
     val scheduleActive get() = schedules.any { it.isActive() }

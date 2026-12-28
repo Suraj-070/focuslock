@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
 private val ranges = listOf(7 to "Week", 30 to "Month", 90 to "3 months")
@@ -23,6 +24,32 @@ private fun difference(now: Int?, before: Int?): String? {
 }
 
 private fun hours(start: Int) = "${clock(start * 60)} to ${clock((start + 2) * 60)}"
+
+private fun dayLabel(day: Long, minutes: Int) =
+    "${LocalDate.ofEpochDay(day).format(DateTimeFormatter.ofPattern("EEE d MMM"))}: ${Analytics.duration(minutes)}"
+
+/** When focus goes well, and when it gets broken. Uses the last 30 days. */
+@Composable
+private fun FocusPatterns(state: State) {
+    val best = Extras.topHour(state.month.map { it.focusHours })
+    val weak = Extras.topHour(state.month.map { it.unlockHours })
+    val reason = state.month.flatMap { it.reasons.entries }
+        .groupBy({ it.key }, { it.value })
+        .maxByOrNull { it.value.sum() }
+
+    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Tile(Modifier.weight(1f).fillMaxHeight(), Accented) {
+            Label("Best focus time")
+            Big(best?.let { clock(it * 60) } ?: "–")
+            Text(if (best == null) "Finish a session to see it." else "You focus most when you start around then.")
+        }
+        Tile(Modifier.weight(1f).fillMaxHeight(), Lilac) {
+            Label("Unlock pattern")
+            Big(weak?.let { clock(it * 60) } ?: "None")
+            Text(reason?.let { "Usually: ${it.key.lowercase()}" } ?: "No unlocks in 30 days.")
+        }
+    }
+}
 
 @Composable
 fun InsightsScreen(
@@ -43,6 +70,7 @@ fun InsightsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Heading("Insights")
+        FocusPatterns(state)
 
         if (watched.isEmpty() || choosing) {
             Text("Which apps should we watch? Time, opens and hours are saved only on this phone.")
@@ -75,7 +103,8 @@ fun InsightsScreen(
                 Label("Daily average")
                 Big(average?.let { Analytics.duration(it) } ?: "Collecting")
                 Text(difference(average, before) ?: "Trends appear as more days are saved.")
-                Bars(Analytics.series(history, watched, today - days + 1, today), Lime)
+                val series = Analytics.series(history, watched, today - days + 1, today)
+            Chart(series, Accented, { dayLabel(today - days + 1 + it, series[it]) })
             }
 
             Analytics.weakSpot(history, watched, today - days, today)?.let {
@@ -140,7 +169,8 @@ fun AppDetail(
 
         Tile(color = Cobalt, ink = Color.White) {
             Label("Last 14 days")
-            Bars(Analytics.series(history, one, today - 13, today), Lime)
+            val series = Analytics.series(history, one, today - 13, today)
+            Chart(series, Accented, { dayLabel(today - 13 + it, series[it]) })
             Text("Today: ${Analytics.duration(history[today]?.get(pkg)?.minutes ?: 0)}")
         }
 
@@ -149,7 +179,7 @@ fun AppDetail(
                 Label("Per day")
                 Big(average?.let { "$it m" } ?: "–")
             }
-            Tile(Modifier.weight(1f), Lime) {
+            Tile(Modifier.weight(1f), Accented) {
                 Label("Opens a day")
                 Big(opens?.toString() ?: "–")
             }

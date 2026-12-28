@@ -6,7 +6,7 @@ import android.graphics.Bitmap
 import android.telecom.TelecomManager
 import androidx.core.graphics.drawable.toBitmap
 
-data class AppInfo(val pkg: String, val name: String, val icon: Bitmap)
+data class AppInfo(val pkg: String, val name: String, val icon: Bitmap, val category: String = "Other")
 
 object Apps {
     /** Never blocked, so the user cannot be locked out of the phone. */
@@ -40,6 +40,7 @@ object Apps {
                     it.activityInfo.packageName,
                     it.loadLabel(pm).toString(),
                     it.loadIcon(pm).toBitmap(96, 96),
+                    Extras.category(it.activityInfo.packageName, it.activityInfo.applicationInfo.category),
                 )
             }
             .sortedBy { it.name.lowercase() }

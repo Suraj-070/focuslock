@@ -5,6 +5,13 @@ import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -20,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -65,24 +73,37 @@ fun FocusApp(resumes: Int, wasStopped: Boolean) {
         if (detail != null) detail = null else tab = 0
     }
 
-    FocusTheme(state.theme) {
+    FocusTheme(state.theme, state.accent) {
         if (!state.onboarded) {
-            Onboarding(resumes) { change { setOnboarded(true) } }
-        } else Scaffold(
-            bottomBar = {
-                NavBar(tab) { tab = it; detail = null }
+            Onboarding(resumes, apps, change)
+        } else Box {
+            Scaffold(
+                bottomBar = {
+                    NavBar(tab) { tab = it; detail = null }
+                }
+            ) { padding ->
+                val modifier = Modifier.padding(padding).fillMaxSize()
+                val screen: Any = detail ?: tab
+                AnimatedContent(
+                    targetState = screen,
+                    transitionSpec = {
+                        (fadeIn(tween(250)) + slideInVertically(tween(300)) { it / 14 }) togetherWith
+                            fadeOut(tween(120))
+                    },
+                    label = "screen",
+                ) { target ->
+                    when (target) {
+                        is String -> AppDetail(
+                            modifier, state, history, target, apps.firstOrNull { it.pkg == target }, change,
+                        ) { detail = null }
+                        0 -> TodayScreen(modifier, state, history, apps, resumes, wasStopped, tick, change, open) { tab = 1 }
+                        1 -> InsightsScreen(modifier, state, history, apps, change, open)
+                        2 -> AppsScreen(modifier, state, apps, change)
+                        else -> YouScreen(modifier, state, change)
+                    }
+                }
             }
-        ) { padding ->
-            val modifier = Modifier.padding(padding).fillMaxSize()
-            val pkg = detail
-            if (pkg != null) {
-                AppDetail(modifier, state, history, pkg, apps.firstOrNull { it.pkg == pkg }, change) { detail = null }
-            } else when (tab) {
-                0 -> TodayScreen(modifier, state, history, apps, resumes, wasStopped, tick, change, open) { tab = 1 }
-                1 -> InsightsScreen(modifier, state, history, apps, change, open)
-                2 -> AppsScreen(modifier, state, apps, change)
-                else -> YouScreen(modifier, state, change)
-            }
+            if (state.celebrate > 0) Celebration(state.celebrate) { change { dismissCelebration() } }
         }
     }
 }
@@ -90,6 +111,7 @@ fun FocusApp(resumes: Int, wasStopped: Boolean) {
 /** The floating dark pill at the bottom. */
 @Composable
 private fun NavBar(selected: Int, pick: (Int) -> Unit) {
+    val tap = rememberTap()
     Row(
         Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)
             .fillMaxWidth().clip(CircleShape).background(Color(0xFF16181E)).padding(6.dp),
@@ -98,8 +120,9 @@ private fun NavBar(selected: Int, pick: (Int) -> Unit) {
         tabs.forEachIndexed { i, (label, icon) ->
             val on = i == selected
             Row(
-                Modifier.clip(CircleShape).background(if (on) Lime else Color.Transparent)
-                    .clickable { pick(i) }.padding(horizontal = 14.dp, vertical = 12.dp),
+                Modifier.clip(CircleShape).background(if (on) Accented else Color.Transparent)
+                    .clickable { tap(); pick(i) }.animateContentSize()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -160,6 +183,31 @@ private fun TodayScreen(
         if (state.sessionActive) Running(state, tick, change)
         else Starter(state, usageOk && overlayOk, change)
 
+        val day = today.toEpochDay()
+        val score = Extras.score(
+            state.goal,
+            state.todayMinutes,
+            state.week.lastOrNull()?.reasons?.values?.sum() ?: 0,
+            state.streak,
+            state.watched.mapNotNull { history[day]?.get(it)?.minutes }.takeIf { it.isNotEmpty() }?.sum(),
+            Analytics.average(history, state.watched, day - 14, day - 1),
+        )
+        Tile(color = Color(0xFF16181E), ink = Color.White) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Ring(score / 100f, Accented, Modifier.size(112.dp)) { Big("$score") }
+                Column(Modifier.padding(start = 16.dp)) {
+                    Label("Focus score")
+                    Text(
+                        when {
+                            score >= 80 -> "Excellent day."
+                            score >= 55 -> "Solid. One more session lifts it."
+                            else -> "Start a session to lift it."
+                        }
+                    )
+                }
+            }
+        }
+
         Tile {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Ring(state.todayMinutes.toFloat() / state.goal, Cobalt, Modifier.size(112.dp)) {
@@ -196,12 +244,11 @@ private fun TodayScreen(
             }
         }
 
-        if (state.watched.isEmpty()) Tile(color = Lime) {
+        if (state.watched.isEmpty()) Tile(color = Accented) {
             Label("Analytics")
             Text("Pick the apps you want to keep an eye on to see time, opens and trends.")
             Button(onClick = insights, colors = ButtonDefaults.buttonColors(Ink, Color.White)) { Text("Choose apps") }
         } else Tile {
-            val day = today.toEpochDay()
             val total = state.watched.sumOf { history[day]?.get(it)?.minutes ?: 0 }
             Label("Watched apps today")
             Big(Analytics.duration(total))
@@ -220,89 +267,177 @@ private fun TodayScreen(
     }
 }
 
-/** The black card with lime digits while a session runs. */
+/** The dark card with the liquid timer while a session runs. */
 @Composable
 private fun Running(state: State, tick: Int, change: Change) {
     var confirmUnlock by remember { mutableStateOf(false) }
     val phase = remember(tick, state.sessionEnd) { state.phase() }
-    val left = ((phase.endsAt - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
+    val now = System.currentTimeMillis()
+    val left = ((phase.endsAt - now) / 1000).coerceAtLeast(0)
+    val total = (state.sessionEnd - state.sessionStart).coerceAtLeast(1)
 
     Tile(color = Color(0xFF16181E), ink = Color.White) {
         Label(
             (if (phase.rest) "Break" else "${state.sessionProfile} focus") +
                 if (state.rounds > 1) " · round ${phase.round} of ${state.rounds}" else ""
         )
-        Text(
-            "%d:%02d".format(left / 60, left % 60),
-            style = MaterialTheme.typography.displayLarge,
-            color = if (phase.rest) Lilac else Lime,
-        )
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            LiquidOrb(
+                (now - state.sessionStart).toFloat() / total,
+                if (phase.rest) Lilac else Accented,
+                Modifier.size(240.dp),
+            ) {
+                Text(
+                    "%d:%02d".format(left / 60, left % 60),
+                    style = MaterialTheme.typography.displayLarge,
+                    color = Color.White,
+                )
+            }
+        }
         if (state.task.isNotBlank()) Text(state.task, style = MaterialTheme.typography.titleMedium)
         if (phase.rest) Text("Apps are open until the break ends.")
-        Button(
-            onClick = { change { stopSession() } },
-            enabled = !state.strict,
-            colors = ButtonDefaults.buttonColors(Lime, Ink, Color(0xFF2A2C35), Color.White),
-        ) { Text(if (state.strict) "Locked by strict mode" else "Stop session") }
-        TextButton(onClick = { confirmUnlock = true }) { Text("Emergency unlock", color = Coral) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill(
+                if (state.strict) "Locked by strict mode" else "Stop session",
+                enabled = !state.strict,
+            ) { change { stopSession() } }
+            Pill("Emergency unlock", selected = false) { confirmUnlock = true }
+        }
     }
 
-    if (confirmUnlock) AlertDialog(
-        onDismissRequest = { confirmUnlock = false },
-        title = { Text("Why unlock?") },
+    if (confirmUnlock) UnlockDialog(state, { confirmUnlock = false }) { why ->
+        change { emergencyUnlock(null, why) }
+    }
+}
+
+@Composable
+private fun UnlockDialog(state: State, close: () -> Unit, unlock: (String) -> Unit) {
+    var reason by remember { mutableStateOf<String?>(null) }
+    var typed by remember { mutableStateOf("") }
+    val chosen = reason
+
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(if (chosen == null) "Why unlock?" else "Type to unlock") },
         text = {
-            Column {
-                Text("Choosing one ends your session and resets your streak.")
-                listOf("Urgent message", "Work or study", "Something important", "Just bored").forEach {
-                    TextButton(onClick = { confirmUnlock = false; change { emergencyUnlock(null, it) } }) {
-                        Text(it)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (chosen == null) {
+                    Text("Unlocking ends your session and resets your streak.")
+                    listOf("Urgent message", "Work or study", "Something important", "Just bored").forEach { why ->
+                        Pill(why, Modifier.fillMaxWidth(), selected = false) {
+                            if (state.typeUnlock) reason = why else { close(); unlock(why) }
+                        }
+                    }
+                } else {
+                    Text(state.phrase, style = MaterialTheme.typography.titleLarge)
+                    OutlinedTextField(value = typed, onValueChange = { typed = it }, modifier = Modifier.fillMaxWidth())
+                    Pill("Unlock", Modifier.fillMaxWidth(), enabled = Extras.matches(typed, state.phrase)) {
+                        close()
+                        unlock(chosen)
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { confirmUnlock = false }) { Text("Keep focusing") } },
+        confirmButton = { TextButton(onClick = close) { Text("Keep focusing") } },
     )
 }
 
 @Composable
 private fun Starter(state: State, allowed: Boolean, change: Change) {
-    var minutes by remember { mutableFloatStateOf(state.minutes.toFloat()) }
+    var minutes by remember { mutableIntStateOf(state.minutes) }
     var rounds by remember { mutableIntStateOf(1) }
+    var rest by remember { mutableIntStateOf(5) }
     var task by remember { mutableStateOf("") }
+    var naming by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<Preset?>(null) }
 
-    Tile(color = Lime) {
+    Tile(color = Accented) {
         Label("Start a focus session")
-        Big("${minutes.toInt()} min" + if (rounds > 1) " × $rounds" else "")
-        Slider(
-            value = minutes,
-            onValueChange = { minutes = it },
-            valueRange = 5f..180f,
-            steps = 34,
-            colors = SliderDefaults.colors(thumbColor = Ink, activeTrackColor = Ink, inactiveTrackColor = Color(0x330E0F13)),
-        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Pill("−5", selected = false, enabled = minutes > 5) { minutes = (minutes - 5).coerceAtLeast(5) }
+            Text(
+                "$minutes" + if (rounds > 1) " × $rounds" else "",
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.displayLarge,
+                textAlign = TextAlign.Center,
+            )
+            Pill("+5", selected = false, enabled = minutes < 180) { minutes = (minutes + 5).coerceAtMost(180) }
+        }
+        Choices(listOf(15, 25, 45, 60, 90).map { it to "$it min" }, minutes) { minutes = it }
+
+        Label("Presets")
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            state.presets.forEach { preset ->
+                val on = preset.focus == minutes && preset.rounds == rounds && preset.rest == rest
+                Pill("${preset.name} ${preset.focus}/${preset.rest}", selected = on) {
+                    // A second tap on the chosen preset offers to remove it.
+                    if (on) removing = preset
+                    minutes = preset.focus
+                    rest = preset.rest
+                    rounds = preset.rounds
+                }
+            }
+            Pill("+ Save", selected = false) { naming = true }
+        }
+
+        Label("Blocks")
         Choices(profileNames.map { it to it }, state.profile) { change { setProfile(it) } }
-        Choices(listOf(1 to "No breaks", 2 to "2 rounds", 3 to "3 rounds", 4 to "4 rounds"), rounds) { rounds = it }
-        if (rounds > 1) Text("5 minute break between rounds.")
+        Label("Rounds")
+        Choices(listOf(1, 2, 3, 4).map { it to "$it" }, rounds) { rounds = it }
+        if (rounds > 1) Choices(listOf(5, 10, 15).map { it to "$it min break" }, rest) { rest = it }
         OutlinedTextField(
             value = task,
             onValueChange = { task = it.take(60) },
             label = { Text("What are you working on?") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
+            shape = CircleShape,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = Ink, unfocusedTextColor = Ink, cursorColor = Ink,
                 focusedBorderColor = Ink, unfocusedBorderColor = Ink,
                 focusedLabelColor = Ink, unfocusedLabelColor = Ink,
             ),
         )
-        Button(
-            onClick = { change { startSession(minutes.toInt(), rounds, 5, task.trim()) } },
-            enabled = allowed && state.blocked.isNotEmpty(),
-            colors = ButtonDefaults.buttonColors(Ink, Color.White, Color(0x550E0F13), Color.White),
-            shape = RoundedCornerShape(32.dp),
-            modifier = Modifier.fillMaxWidth().height(56.dp),
-        ) { Text("Start focus") }
+        HoldButton("Hold to start", allowed && state.blocked.isNotEmpty()) {
+            change { startSession(minutes, rounds, rest, task.trim()) }
+        }
         if (state.blocked.isEmpty()) Text("Pick apps for ${state.profile} in the Apps tab first.")
+    }
+
+    if (naming) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { naming = false },
+            title = { Text("Name this preset") },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it.take(20) }, singleLine = true) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        change { setPresets(state.presets + Preset(name.trim(), minutes, rest, rounds)) }
+                        naming = false
+                    },
+                    enabled = name.isNotBlank(),
+                ) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
+        )
+    }
+
+    removing?.let { preset ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove ${preset.name}?") },
+            confirmButton = {
+                TextButton(onClick = { change { setPresets(state.presets - preset) }; removing = null }) {
+                    Text("Remove")
+                }
+            },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Keep") } },
+        )
     }
 }
 

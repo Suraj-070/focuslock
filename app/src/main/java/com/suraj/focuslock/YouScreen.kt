@@ -75,7 +75,7 @@ private fun Progress(state: State) {
     val level = Rules.level(state.focusMinutes)
     val reasons = week.flatMap { it.reasons.entries }.groupBy({ it.key }, { it.value })
 
-    Tile(color = Lime) {
+    Tile(color = Accented) {
         Label("Focus garden, last 7 days")
         Text(
             if (garden.isEmpty()) "Finish a session of 10 minutes or more to grow your first plant."
@@ -89,7 +89,10 @@ private fun Progress(state: State) {
         val total = week.sumOf { it.minutes }
         Label("Focus this week")
         Big(Analytics.duration(total))
-        Bars(week.map { it.minutes }, Lime)
+        Chart(week.map { it.minutes }, Accented, {
+            val day = LocalDate.ofEpochDay(week[it].day).format(DateTimeFormatter.ofPattern("EEEE"))
+            "$day: ${Analytics.duration(week[it].minutes)}"
+        })
         Text("${week.sumOf { it.attempts }} distractions blocked")
     }
 
@@ -196,6 +199,9 @@ private fun SettingsSection(state: State, change: Change) {
     val context = LocalContext.current
     var privacy by remember { mutableStateOf(false) }
     var examName by remember { mutableStateOf(state.exam?.name ?: "") }
+    var phrase by remember {
+        mutableStateOf(if (state.phrase == Extras.DEFAULT_PHRASE) "" else state.phrase)
+    }
 
     fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
@@ -256,6 +262,25 @@ private fun SettingsSection(state: State, change: Change) {
     Tile {
         Label("Appearance")
         Choices(listOf("system" to "System", "light" to "Light", "dark" to "Dark"), state.theme) { change { setTheme(it) } }
+        StylePicker(state, change)
+    }
+
+    Tile {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Type to unlock", style = MaterialTheme.typography.titleMedium)
+                Text("Emergency unlock asks you to type a sentence first.")
+            }
+            Switch(checked = state.typeUnlock, onCheckedChange = { change { setTypeUnlock(it) } }, enabled = !state.locked)
+        }
+        if (state.typeUnlock) OutlinedTextField(
+            value = phrase,
+            onValueChange = { phrase = it.take(80); change { setPhrase(phrase) } },
+            label = { Text("Your sentence") },
+            placeholder = { Text(Extras.DEFAULT_PHRASE) },
+            enabled = !state.locked,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 
     PersonalCard(state, change)
@@ -278,6 +303,36 @@ private fun SettingsSection(state: State, change: Change) {
         text = { Text(PRIVACY, Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { TextButton(onClick = { privacy = false }) { Text("Close") } },
     )
+}
+
+/** Colour themes and app icons. Some unlock with levels. */
+@Composable
+private fun StylePicker(state: State, change: Change) {
+    val context = LocalContext.current
+    val level = Rules.level(state.focusMinutes)
+    var icon by remember { mutableStateOf(AppIcons.current(context)) }
+
+    Label("Colour")
+    @OptIn(ExperimentalLayoutApi::class)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        accents.forEach {
+            val open = level >= it.level
+            Pill(
+                if (open) it.name else "${it.name} · level ${it.level}",
+                selected = state.accent == it.key,
+                enabled = open,
+            ) { change { setAccent(it.key) } }
+        }
+    }
+    Label("App icon")
+    Choices(AppIcons.all, icon) {
+        AppIcons.set(context, it)
+        icon = it
+    }
+    Text("Your home screen may take a few seconds to show a new icon.", style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
