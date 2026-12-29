@@ -76,9 +76,14 @@ class Store(context: Context) {
 
     fun setSound(sound: String) = p.edit().putString("sound", sound).apply()
 
-    /** Ends any timer, opens this app for a while and resets the streak. */
+    /**
+     * With [pkg], opens just that app for a while and leaves the session running for the others.
+     * Without it, ends the session. Either way the streak is reset.
+     */
     fun emergencyUnlock(pkg: String?, reason: String) {
-        stopSession(broken = true)
+        if (pkg == null) stopSession(broken = true)
+        // A running session can still finish, but it no longer counts towards the streak.
+        else if (p.getLong("end", 0) > System.currentTimeMillis()) p.edit().putBoolean("broken", true).apply()
         log {
             count(it, "reasons", reason)
             count(it, "unlockHours", LocalDateTime.now().hour.toString())
@@ -90,6 +95,13 @@ class Store(context: Context) {
         }
         p.edit().putInt("streak", 0).remove("lastDay")
             .putInt("unlocks", p.getInt("unlocks", 0) + 1).apply()
+    }
+
+    /** Ends an emergency unlock early, so the app is blocked again. */
+    fun relock(pkg: String) {
+        val map = JSONObject(p.getString("unlocked", "{}")!!)
+        map.remove(pkg)
+        p.edit().putString("unlocked", map.toString()).apply()
     }
 
     fun setStrict(value: Boolean) = p.edit().putBoolean("strict", value).apply()
@@ -105,6 +117,7 @@ class Store(context: Context) {
             .putInt("rounds", rounds)
             .putString("task", task)
             .putString("sessionProfile", p.getString("profile", "Study")!!)
+            .remove("unlocked").remove("broken")
             .apply()
     }
 
@@ -116,14 +129,15 @@ class Store(context: Context) {
         if (end != 0L && end <= System.currentTimeMillis()) finish(end, false, natural = true)
     }
 
-    private fun finish(at: Long, broken: Boolean, natural: Boolean = false) {
+    private fun finish(at: Long, stopped: Boolean, natural: Boolean = false) {
+        val broken = stopped || p.getBoolean("broken", false)
         val start = p.getLong("start", 0)
         if (start == 0L) return
         val focused = Rules.focused(
             at - start, p.getInt("focusLength", 0), p.getInt("breakLength", 0), p.getInt("rounds", 1),
         )
         val minutes = (focused / 60_000L).toInt()
-        val edit = p.edit().remove("start").remove("end").remove("task")
+        val edit = p.edit().remove("start").remove("end").remove("task").remove("broken")
         if (minutes > 0) {
             val today = LocalDate.now().toEpochDay()
             val old = p.getInt("streak", 0)
@@ -132,12 +146,12 @@ class Store(context: Context) {
             val streak = Rules.streakAfterSession(old, last, today, freezes)
             edit.putInt("minutes", p.getInt("minutes", 0) + minutes)
                 .putInt("sessions", p.getInt("sessions", 0) + 1)
-                .putInt("streak", streak)
+            if (!broken) edit.putInt("streak", streak)
                 .putInt("freezes", Rules.freezesAfterSession(freezes, old, last, today))
                 .putInt("best", maxOf(p.getInt("best", 0), streak))
                 .putLong("lastDay", today)
         }
-        if (natural && minutes >= 10) edit.putInt("celebrate", minutes)
+        if (natural && !broken && minutes >= 10) edit.putInt("celebrate", minutes)
         edit.apply()
         val hour = java.time.Instant.ofEpochMilli(start).atZone(java.time.ZoneId.systemDefault()).hour
         if (minutes > 0 || broken) log {

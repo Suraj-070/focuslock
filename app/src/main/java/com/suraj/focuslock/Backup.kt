@@ -10,7 +10,7 @@ object Backup {
     private val files = listOf("focus", "history")
 
     // A running session and temporary unlocks are not carried over.
-    private val skip = setOf("start", "end", "unlocked", "passes")
+    private val skip = setOf("start", "end", "unlocked", "passes", "broken")
 
     fun write(context: Context, uri: Uri): Boolean = runCatching {
         val root = JSONObject().put("app", "focuslock")

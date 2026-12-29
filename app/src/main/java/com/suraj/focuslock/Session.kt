@@ -210,7 +210,7 @@ fun NewSession(state: State, allowed: Boolean, change: Change, close: () -> Unit
 
 /** The dark screen with the glowing ring while a session runs. */
 @Composable
-fun RunningScreen(state: State, tick: Int, change: Change, minimise: () -> Unit) {
+fun RunningScreen(state: State, apps: List<AppInfo>, tick: Int, change: Change, minimise: () -> Unit) {
     var confirmUnlock by remember { mutableStateOf(false) }
     val phase = remember(tick, state.sessionEnd) { state.phase() }
     val now = System.currentTimeMillis()
@@ -264,6 +264,7 @@ fun RunningScreen(state: State, tick: Int, change: Change, minimise: () -> Unit)
                     if (phase.rest) "Apps are open until the break ends." else "Your plant is growing.",
                     color = Color(0xFFB8B8C4),
                 )
+                UnlockedApps(state, apps, change)
                 Spacer(Modifier.height(16.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(28.dp),
@@ -285,6 +286,27 @@ fun RunningScreen(state: State, tick: Int, change: Change, minimise: () -> Unit)
 
     if (confirmUnlock) UnlockDialog(state, { confirmUnlock = false }) { why ->
         change { emergencyUnlock(null, why) }
+    }
+}
+
+/** Apps opened with an emergency unlock, each with a button to block it again. */
+@Composable
+fun UnlockedApps(state: State, apps: List<AppInfo>, change: Change) {
+    val now = System.currentTimeMillis()
+    val open = state.unlocked.filterValues { it > now }.toList()
+    if (open.isEmpty()) return
+    Group {
+        open.forEachIndexed { i, (pkg, until) ->
+            val app = apps.firstOrNull { it.pkg == pkg }
+            ListRow(
+                "${app?.name ?: pkg} is unlocked",
+                "Locks again in ${(until - now + 59_999) / 60_000} min",
+                leading = { AppIcon(app, 32) },
+                last = i == open.lastIndex,
+            ) {
+                TextButton(onClick = { change { relock(pkg) } }) { Text("Lock now") }
+            }
+        }
     }
 }
 

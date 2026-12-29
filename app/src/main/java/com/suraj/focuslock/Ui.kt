@@ -131,7 +131,7 @@ fun FocusApp(resumes: Int, wasStopped: Boolean) {
                 NewSession(state, Usage.ready(context), change) { creating = false }
             }
             AnimatedVisibility(running, enter = fadeIn(), exit = fadeOut()) {
-                RunningScreen(state, tick, change) { minimised = true }
+                RunningScreen(state, apps, tick, change) { minimised = true }
             }
             if (state.celebrate > 0) Celebration(state.celebrate) { change { dismissCelebration() } }
         }
@@ -264,6 +264,8 @@ private fun TodayScreen(
         if (!batteryOk) Warning("Battery restriction", "Your phone may stop the blocker.") {
             context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }
+
+        UnlockedApps(state, apps, change)
 
         Tile {
             Label("Focus rings")
