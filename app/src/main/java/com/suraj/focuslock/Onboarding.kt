@@ -84,7 +84,7 @@ fun Onboarding(resumes: Int, apps: List<AppInfo>, change: Change) {
         )
     }
     val step = steps[index.coerceAtMost(steps.lastIndex)]
-    val next = { if (index >= steps.lastIndex) askGoals = true else index++ }
+    val next: () -> Unit = { if (index >= steps.lastIndex) askGoals = true else index++ }
     BackHandler(index > 0) { index-- }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp)) {
