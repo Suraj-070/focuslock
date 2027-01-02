@@ -60,8 +60,13 @@ fun YouScreen(modifier: Modifier, state: State, change: Change) {
     ) {
         if (page.isEmpty()) {
             Box(Modifier.padding(top = 12.dp)) { Heading("You") }
-            Progress(state)
             Group {
+                ListRow(
+                    "My progress",
+                    "Streak ${state.streak} days, ${Analytics.duration(state.focusMinutes)} focused",
+                    leading = { IconSquare(R.drawable.ic_insights, Color(0xFF30D158)) },
+                    onClick = { page = "My progress" },
+                )
                 ListRow(
                     "Schedules",
                     "${state.schedules.count { it.on }} on",
@@ -85,7 +90,8 @@ fun YouScreen(modifier: Modifier, state: State, change: Change) {
                     onClick = { page = "Block screen" },
                 )
                 ListRow(
-                    "Goal, countdown and backup",
+                    "More",
+                    "Goal, countdown, backup and updates",
                     leading = { IconSquare(R.drawable.ic_flame, Color(0xFFFF9500)) },
                     last = true,
                     onClick = { page = "More" },
@@ -95,6 +101,7 @@ fun YouScreen(modifier: Modifier, state: State, change: Change) {
             TextButton(onClick = { page = "" }) { Text("‹ You") }
             Heading(page)
             when (page) {
+                "My progress" -> Progress(state)
                 "Schedules" -> Schedules(state, change)
                 "Appearance" -> Appearance(state, change)
                 "Rules" -> UnlockRules(state, change)
@@ -118,45 +125,19 @@ private fun plant(minutes: Int) = when {
 private fun Progress(state: State) {
     val week = state.week
     val garden = week.flatMap { it.garden }
-    val level = Rules.level(state.focusMinutes)
-    val reasons = week.flatMap { it.reasons.entries }.groupBy({ it.key }, { it.value })
     val leaf = Color(0xFF1D4D2B)
 
-    Surface(shape = MaterialTheme.shapes.large, color = Color.Transparent, contentColor = leaf) {
-        Column(
-            Modifier.fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color(0xFFCFEAFF), Color(0xFFDFF5D8))))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Your garden", style = MaterialTheme.typography.titleMedium)
-                Text("${garden.count { it > 0 }} this week", style = MaterialTheme.typography.bodySmall)
-            }
-            if (garden.isEmpty()) Text("Finish a session of 10 minutes or more to grow your first plant.")
-            else Text(garden.joinToString("  ") { plant(it) }, style = MaterialTheme.typography.headlineMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Tile(Modifier.weight(1f)) {
+            Text("Streak", color = Muted, style = MaterialTheme.typography.bodySmall)
+            Big("${state.streak} days")
+            Text("Best ${state.best}", color = Muted, style = MaterialTheme.typography.bodySmall)
         }
-    }
-
-    Tile {
-        Text("Level $level", color = Muted, style = MaterialTheme.typography.bodySmall)
-        Big("${Analytics.duration(state.focusMinutes)} focused")
-        LinearProgressIndicator(
-            progress = { (state.focusMinutes % 300) / 300f },
-            modifier = Modifier.fillMaxWidth().height(10.dp),
-            color = Color(0xFFFF7A2F),
-        )
-        Text(
-            "${Analytics.duration(300 - state.focusMinutes % 300)} to level ${level + 1}",
-            color = Muted,
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Text("Streak ${state.streak} days, best ${state.best}, freezes ${state.freezes} of 2")
-        Text(
-            "${state.sessions} sessions, ${state.attempts} blocked, ${state.unlocks} emergency unlocks",
-            color = Muted,
-            style = MaterialTheme.typography.bodySmall,
-        )
+        Tile(Modifier.weight(1f)) {
+            Text("All time", color = Muted, style = MaterialTheme.typography.bodySmall)
+            Big(Analytics.duration(state.focusMinutes))
+            Text("${state.sessions} sessions", color = Muted, style = MaterialTheme.typography.bodySmall)
+        }
     }
 
     Tile {
@@ -167,21 +148,17 @@ private fun Progress(state: State) {
         })
     }
 
-    if (reasons.isNotEmpty()) Tile {
-        Label("Why you unlocked")
-        reasons.forEach { (why, times) -> Text("$why: ${times.sum()}") }
-    }
-
-    Tile {
-        Label("Badges")
-        listOf(
-            "First session" to (state.sessions >= 1),
-            "10 sessions" to (state.sessions >= 10),
-            "7 day streak" to (state.best >= 7),
-            "10 focus hours" to (state.focusMinutes >= 600),
-            "50 focus hours" to (state.focusMinutes >= 3000),
-            "100 distractions blocked" to (state.attempts >= 100),
-        ).forEach { (name, earned) -> Text(if (earned) "★ $name" else "☆ $name") }
+    Surface(shape = MaterialTheme.shapes.large, color = Color.Transparent, contentColor = leaf) {
+        Column(
+            Modifier.fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color(0xFFCFEAFF), Color(0xFFDFF5D8))))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Your garden", style = MaterialTheme.typography.titleMedium)
+            if (garden.isEmpty()) Text("Finish a session of 10 minutes or more to grow your first plant.")
+            else Text(garden.joinToString("  ") { plant(it) }, style = MaterialTheme.typography.headlineMedium)
+        }
     }
 }
 

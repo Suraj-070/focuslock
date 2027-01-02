@@ -11,7 +11,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
@@ -31,30 +30,6 @@ private fun hours(start: Int) = "${clock(start * 60)} to ${clock((start + 2) * 6
 
 private fun dayLabel(day: Long, minutes: Int) =
     "${LocalDate.ofEpochDay(day).format(DateTimeFormatter.ofPattern("EEE d MMM"))}: ${Analytics.duration(minutes)}"
-
-/** When focus goes well, and when it gets broken. Uses the last 30 days. */
-@Composable
-private fun FocusPatterns(state: State) {
-    val best = Extras.topHour(state.month.map { it.focusHours })
-    val weak = Extras.topHour(state.month.map { it.unlockHours })
-    val reason = state.month.flatMap { it.reasons.entries }
-        .groupBy({ it.key }, { it.value })
-        .maxByOrNull { it.value.sum() }
-
-    Group {
-        ListRow(
-            "Best focus time",
-            if (best == null) "Finish a session to see it" else "You focus most when you start then",
-            leading = { IconSquare(R.drawable.ic_today, Color(0xFF30D158)) },
-        ) { Text(best?.let { clock(it * 60) } ?: "–", color = Muted) }
-        ListRow(
-            "Unlock pattern",
-            reason?.let { "Usually: ${it.key.lowercase()}" } ?: "No unlocks in 30 days",
-            leading = { IconSquare(R.drawable.ic_lock, Color(0xFFFF9500)) },
-            last = true,
-        ) { Text(weak?.let { clock(it * 60) } ?: "None", color = Muted) }
-    }
-}
 
 /** A thin bar showing one app's share of the largest. */
 @Composable
@@ -103,7 +78,6 @@ fun InsightsScreen(
                     }
                 }
             }
-            FocusPatterns(state)
         } else {
             Segmented(ranges, days) { days = it }
 
@@ -113,7 +87,7 @@ fun InsightsScreen(
             val series = Analytics.series(history, watched, today - days + 1, today)
 
             Tile {
-                Text("Daily average", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Text("Time a day in your watched apps", color = Muted, style = MaterialTheme.typography.bodySmall)
                 Text(
                     average?.let { Analytics.duration(it) } ?: "Collecting",
                     style = MaterialTheme.typography.displaySmall,
@@ -149,20 +123,6 @@ fun InsightsScreen(
                 }
             }
 
-            Analytics.weakSpot(history, watched, today - days, today)?.let {
-                Surface(shape = MaterialTheme.shapes.large, color = Color.Transparent, contentColor = Color.White) {
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .background(Brush.linearGradient(listOf(Color(0xFF4B47D6), Color(0xFFA0369B))))
-                            .padding(18.dp),
-                    ) {
-                        Text("Weak spot: ${hours(it)}", style = MaterialTheme.typography.titleMedium)
-                        Text("You use your watched apps most then.")
-                    }
-                }
-            }
-
-            FocusPatterns(state)
             TextButton(onClick = { choosing = true }) { Text("Change watched apps") }
         }
         Spacer(Modifier.height(TabBarSpace))

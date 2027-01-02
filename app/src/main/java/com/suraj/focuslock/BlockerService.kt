@@ -29,7 +29,7 @@ class BlockerService : Service() {
 
     private val loop = object : Runnable {
         override fun run() {
-            if (check()) handler.postDelayed(this, 700)
+            if (check()) handler.postDelayed(this, 300)
         }
     }
 

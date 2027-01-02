@@ -284,8 +284,8 @@ fun RunningScreen(state: State, apps: List<AppInfo>, tick: Int, change: Change, 
         }
     }
 
-    if (confirmUnlock) UnlockDialog(state, { confirmUnlock = false }) { why ->
-        change { emergencyUnlock(null, why) }
+    if (confirmUnlock) UnlockDialog(state, apps, { confirmUnlock = false }) { pkg, why ->
+        change { emergencyUnlock(pkg, why) }
     }
 }
 
@@ -323,30 +323,54 @@ private fun RoundButton(icon: Int, label: String, size: Int, solid: Boolean, onC
     }
 }
 
+/** Asks which app to open, then why. An empty choice means the whole session. */
 @Composable
-private fun UnlockDialog(state: State, close: () -> Unit, unlock: (String) -> Unit) {
+private fun UnlockDialog(
+    state: State,
+    apps: List<AppInfo>,
+    close: () -> Unit,
+    unlock: (String?, String) -> Unit,
+) {
+    var target by remember { mutableStateOf<String?>(null) }
     var reason by remember { mutableStateOf<String?>(null) }
     var typed by remember { mutableStateOf("") }
+    val picked = target
     val chosen = reason
+    val blocked = apps.filter { it.pkg in state.profiles[state.sessionProfile].orEmpty() }
+
+    fun finish(why: String) {
+        close()
+        unlock(picked?.ifEmpty { null }, why)
+    }
 
     AlertDialog(
         onDismissRequest = close,
-        title = { Text(if (chosen == null) "Why unlock?" else "Type to unlock") },
+        title = { Text(if (picked == null) "Open which app?" else if (chosen == null) "Why?" else "Type to unlock") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (chosen == null) {
-                    Text("Unlocking ends your session and resets your streak.")
+            Column(
+                Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (picked == null) {
+                    blocked.forEach { app ->
+                        ListRow(app.name, leading = { AppIcon(app, 32) }, onClick = { target = app.pkg })
+                    }
+                    TextButton(onClick = { target = "" }) { Text("End the whole session") }
+                } else if (chosen == null) {
+                    Text(
+                        if (picked.isEmpty()) "This ends your session and resets your streak."
+                        else "Only this app opens, for ${Store.UNLOCK_MINUTES} minutes. Your streak resets."
+                    )
                     listOf("Urgent message", "Work or study", "Something important", "Just bored").forEach { why ->
                         Pill(why, Modifier.fillMaxWidth(), selected = false) {
-                            if (state.typeUnlock) reason = why else { close(); unlock(why) }
+                            if (state.typeUnlock) reason = why else finish(why)
                         }
                     }
                 } else {
                     Text(state.phrase, style = MaterialTheme.typography.titleLarge)
                     OutlinedTextField(value = typed, onValueChange = { typed = it }, modifier = Modifier.fillMaxWidth())
                     Pill("Unlock", Modifier.fillMaxWidth(), enabled = Extras.matches(typed, state.phrase)) {
-                        close()
-                        unlock(chosen)
+                        finish(chosen)
                     }
                 }
             }

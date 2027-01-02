@@ -7,14 +7,12 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -28,15 +26,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -115,11 +108,9 @@ fun FocusApp(resumes: Int, wasStopped: Boolean) {
                     is String -> AppDetail(
                         modifier, state, history, target, apps.firstOrNull { it.pkg == target }, change,
                     ) { detail = null }
-                    0 -> TodayScreen(
-                        modifier, state, history, apps, update, resumes, wasStopped, change, open,
-                        insights = { tab = 1 },
-                        start = { if (state.sessionActive) minimised = false else creating = true },
-                    )
+                    0 -> TodayScreen(modifier, state, apps, update, resumes, wasStopped, change) {
+                        if (state.sessionActive) minimised = false else creating = true
+                    }
                     1 -> InsightsScreen(modifier, state, history, apps, change, open)
                     2 -> AppsScreen(modifier, state, apps, change)
                     else -> YouScreen(modifier, state, change)
@@ -167,47 +158,15 @@ private fun NavBar(selected: Int, modifier: Modifier, pick: (Int) -> Unit) {
     }
 }
 
-/** Three rings, one inside the other. */
-@Composable
-private fun Rings(values: List<Pair<Float, Color>>, description: String) {
-    val shown = values.map { (value, color) ->
-        animateFloatAsState(value.coerceIn(0f, 1f), tween(900), label = "ring").value to color
-    }
-    Canvas(Modifier.size(146.dp).semantics { contentDescription = description }) {
-        val width = 16.dp.toPx()
-        shown.forEachIndexed { i, (value, color) ->
-            val inset = width / 2 + i * (width + 3.dp.toPx())
-            val area = Size(size.width - inset * 2, size.height - inset * 2)
-            val stroke = Stroke(width, cap = StrokeCap.Round)
-            drawArc(color.copy(alpha = 0.18f), 0f, 360f, false, Offset(inset, inset), area, style = stroke)
-            drawArc(color, -90f, 360f * value, false, Offset(inset, inset), area, style = stroke)
-        }
-    }
-}
-
-@Composable
-private fun Legend(name: String, value: String, unit: String, color: Color) {
-    Column {
-        Text(name, color = Muted, style = MaterialTheme.typography.bodySmall)
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(value, color = color, style = MaterialTheme.typography.headlineSmall)
-            Text(" $unit", color = color, style = MaterialTheme.typography.labelMedium)
-        }
-    }
-}
-
 @Composable
 private fun TodayScreen(
     modifier: Modifier,
     state: State,
-    history: History,
     apps: List<AppInfo>,
     update: Update?,
     resumes: Int,
     wasStopped: Boolean,
     change: Change,
-    open: (String) -> Unit,
-    insights: () -> Unit,
     start: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -218,18 +177,11 @@ private fun TodayScreen(
             .isIgnoringBatteryOptimizations(context.packageName)
     }
     val today = LocalDate.now()
-    val day = today.toEpochDay()
     val tries = state.week.lastOrNull()?.attempts ?: 0
-    val watched = state.watched.mapNotNull { history[day]?.get(it)?.minutes }
-        .takeIf { it.isNotEmpty() }?.sum()
-    val usual = Analytics.average(history, state.watched, day - 14, day - 1)
-    val score = Extras.score(
-        state.goal, state.todayMinutes, state.week.lastOrNull()?.reasons?.values?.sum() ?: 0,
-        state.streak, watched, usual,
-    )
-    val pink = Color(0xFFFF2D70)
-    val green = Color(0xFF30D158)
-    val blue = Color(0xFF0A84FF)
+    val done = state.todayMinutes
+    val now = LocalDateTime.now()
+    val next = state.schedules.mapNotNull { s -> Extras.nextStart(s, now)?.let { s to it } }.minByOrNull { it.second }
+    val exam = state.exam?.takeIf { it.day >= today.toEpochDay() }
 
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
@@ -241,18 +193,7 @@ private fun TodayScreen(
                 color = Muted,
                 style = MaterialTheme.typography.labelMedium,
             )
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    Heading(if (state.userName.isBlank()) "Summary" else "Hi, ${state.userName.trim()}")
-                }
-                Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFF7A8294)), Alignment.Center) {
-                    Text(
-                        state.userName.trim().take(1).uppercase().ifEmpty { "F" },
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-            }
+            Heading(if (state.userName.isBlank()) "Today" else "Hi, ${state.userName.trim()}")
         }
 
         if (!usageOk) Warning("Usage access", "Needed to see which app is open.") {
@@ -269,113 +210,59 @@ private fun TodayScreen(
         if (!batteryOk) Warning("Battery restriction", "Your phone may stop the blocker.") {
             context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }
-
         update?.let { UpdateCard(it, state.locked) }
         UnlockedApps(state, apps, change)
 
         Tile {
-            Label("Focus rings")
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Rings(
-                    listOf(
-                        state.todayMinutes.toFloat() / state.goal to pink,
-                        state.streak / 7f to green,
-                        (5 - tries) / 5f to blue,
-                    ),
-                    "Focus ${state.todayMinutes} of ${state.goal} minutes, streak ${state.streak} days, $tries blocked tries",
-                )
-                Spacer(Modifier.weight(1f))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Legend("Focus", "${state.todayMinutes}", "/${state.goal} min", pink)
-                    Legend("Streak", "${state.streak}", "days", green)
-                    Legend("Calm", "$tries", if (tries == 1) "try" else "tries", blue)
+            Column(
+                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Ring(done.toFloat() / state.goal.coerceAtLeast(1), Accented, Modifier.size(220.dp)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("$done", style = MaterialTheme.typography.displayLarge)
+                        Text("of ${state.goal} minutes", color = Muted)
+                    }
                 }
-            }
-            if (state.bonus > 0) Text("+${state.bonus} min earned on your limits", color = Muted)
-        }
-
-        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Tile(Modifier.weight(1f).fillMaxHeight()) {
-                Text("Screen time", color = Muted, style = MaterialTheme.typography.bodySmall)
-                Big(watched?.let { Analytics.duration(it) } ?: "–")
                 Text(
                     when {
-                        watched == null -> "Watched apps"
-                        usual == null || usual == 0 -> "Watched apps today"
-                        watched <= usual -> "${100 - watched * 100 / usual}% under usual"
-                        else -> "${watched * 100 / usual - 100}% over usual"
+                        done >= state.goal -> "Goal reached. Nice work."
+                        done == 0 -> "No focus yet today."
+                        else -> "${state.goal - done} minutes to reach your goal."
                     },
-                    color = if (watched != null && usual != null && watched <= usual) Good else Muted,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.titleMedium,
                 )
-            }
-            Tile(Modifier.weight(1f).fillMaxHeight()) {
-                Text("Focus score", color = Muted, style = MaterialTheme.typography.bodySmall)
-                Big("$score")
-                Text(
-                    if (score >= 80) "Excellent" else if (score >= 55) "Solid" else "Start a session",
-                    color = if (score >= 55) Good else Muted,
-                    style = MaterialTheme.typography.labelMedium,
-                )
+                if (state.bonus > 0) Text("+${state.bonus} min earned on your limits", color = Muted)
             }
         }
 
-        UpNext(state, history, apps, open, insights)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Tile(Modifier.weight(1f)) {
+                Text("Streak", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Big(if (state.streak == 1) "1 day" else "${state.streak} days")
+            }
+            Tile(Modifier.weight(1f)) {
+                Text("Blocked today", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Big(if (tries == 1) "1 time" else "$tries times")
+            }
+        }
 
         PrimaryButton(if (state.sessionActive) "Show running session" else "Start focusing", onClick = start)
-        Spacer(Modifier.height(TabBarSpace))
-    }
-}
 
-/** The next lock, an exam countdown and the watched app that is rising the most. */
-@Composable
-private fun UpNext(
-    state: State,
-    history: History,
-    apps: List<AppInfo>,
-    open: (String) -> Unit,
-    insights: () -> Unit,
-) {
-    val day = LocalDate.now().toEpochDay()
-    val now = LocalDateTime.now()
-    val next = state.schedules.mapNotNull { s -> Extras.nextStart(s, now)?.let { s to it } }.minByOrNull { it.second }
-    val rising = state.watched.mapNotNull { pkg ->
-        val recent = Analytics.average(history, setOf(pkg), day - 7, day - 1)
-        val before = Analytics.average(history, setOf(pkg), day - 14, day - 8)
-        if (recent != null && before != null && recent - before >= 5) pkg to recent - before else null
-    }.maxByOrNull { it.second }
-    val exam = state.exam?.takeIf { it.day >= day }
-
-    Group {
-        if (next != null) ListRow(
-            next.first.label.ifBlank { "${next.first.profile} schedule" },
-            "Starts in ${Analytics.duration(next.second.toInt())}",
-            leading = { IconSquare(R.drawable.ic_moon, Color(0xFF5E5CE6)) },
-            last = rising == null && exam == null && state.watched.isNotEmpty(),
-        ) {}
-        if (exam != null) ListRow(
-            exam.name,
-            if (exam.day == day) "Today" else "${exam.day - day} days to go",
-            leading = { IconSquare(R.drawable.ic_flame, Color(0xFFFF9500)) },
-            last = rising == null && state.watched.isNotEmpty(),
-        ) {}
-        if (rising != null) {
-            val app = apps.firstOrNull { it.pkg == rising.first }
-            ListRow(
-                "${app?.name ?: rising.first} is climbing",
-                "${rising.second} min a day more than the week before",
-                leading = { AppIcon(app, 32) },
-                last = true,
-                onClick = { open(rising.first) },
-            )
-        }
-        if (state.watched.isEmpty()) ListRow(
-            "See where your time goes",
-            "Choose apps to watch",
-            leading = { IconSquare(R.drawable.ic_insights, Color(0xFF0A84FF)) },
-            last = true,
-            onClick = insights,
+        val coming = listOfNotNull(
+            next?.let {
+                "${it.first.label.ifBlank { "${it.first.profile} schedule" }} starts in ${Analytics.duration(it.second.toInt())}"
+            },
+            exam?.let {
+                val days = it.day - today.toEpochDay()
+                if (days == 0L) "${it.name} is today" else "${it.name} in $days days"
+            },
         )
+        coming.forEach {
+            Text(it, Modifier.fillMaxWidth(), color = Muted, textAlign = TextAlign.Center)
+        }
+        Spacer(Modifier.height(TabBarSpace))
     }
 }
 
