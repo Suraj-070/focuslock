@@ -25,10 +25,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-private const val PRIVACY = """FocusLock keeps everything on your phone. It has no internet permission, no accounts and no ads. Nothing is sent anywhere.
+private const val PRIVACY = """FocusLock keeps your data on your phone. It has no accounts, no ads and no analytics.
+
+Internet: only used to ask GitHub for a newer version of FocusLock and to download it. None of your data is sent. As with any download, GitHub sees your IP address.
 
 Usage access: reads which app is open and how long apps were used.
 
@@ -344,6 +349,17 @@ private fun More(state: State, change: Change) {
         }
     }
 
+    val scope = rememberCoroutineScope()
+    var found by remember { mutableStateOf<Update?>(null) }
+    found?.let { UpdateCard(it, state.locked) }
+    TextButton(onClick = {
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { Updates.latest(context) } }
+            found = result.getOrNull()
+            if (result.isFailure) say("Could not check. Are you online?")
+            else if (found == null) say("You have the newest version")
+        }
+    }) { Text("Check for updates") }
     TextButton(onClick = { privacy = true }) { Text("Privacy policy") }
     TextButton(onClick = { change { setOnboarded(false) } }) { Text("Run setup again") }
 

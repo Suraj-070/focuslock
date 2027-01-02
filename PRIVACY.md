@@ -1,8 +1,12 @@
 # FocusLock privacy policy
 
-Last updated: 29 December 2026
+Last updated: 2 January 2027
 
-FocusLock keeps everything on your phone. It has no internet permission, no accounts, no ads and no analytics.
+FocusLock keeps your data on your phone. It has no accounts, no ads and no analytics.
+
+Internet: only used to ask GitHub for a newer version of FocusLock and to download it. None of your data is sent. As with any download, GitHub sees your IP address.
+
+Install apps: only used to open the downloaded FocusLock update. Android asks you to confirm.
 
 Usage access: reads which app is open and how long apps were used.
 

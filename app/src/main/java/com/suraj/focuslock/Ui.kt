@@ -76,6 +76,10 @@ fun FocusApp(resumes: Int, wasStopped: Boolean) {
     val history by produceState<History>(emptyMap(), resumes, state.watched) {
         value = withContext(Dispatchers.IO) { Tracker.capture(context) }
     }
+    // Looked up once each time the app starts. No internet just means no card.
+    val update by produceState<Update?>(null) {
+        value = withContext(Dispatchers.IO) { runCatching { Updates.latest(context) }.getOrNull() }
+    }
     val change: Change = { action ->
         store.action()
         revision++
@@ -112,7 +116,7 @@ fun FocusApp(resumes: Int, wasStopped: Boolean) {
                         modifier, state, history, target, apps.firstOrNull { it.pkg == target }, change,
                     ) { detail = null }
                     0 -> TodayScreen(
-                        modifier, state, history, apps, resumes, wasStopped, change, open,
+                        modifier, state, history, apps, update, resumes, wasStopped, change, open,
                         insights = { tab = 1 },
                         start = { if (state.sessionActive) minimised = false else creating = true },
                     )
@@ -198,6 +202,7 @@ private fun TodayScreen(
     state: State,
     history: History,
     apps: List<AppInfo>,
+    update: Update?,
     resumes: Int,
     wasStopped: Boolean,
     change: Change,
@@ -265,6 +270,7 @@ private fun TodayScreen(
             context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }
 
+        update?.let { UpdateCard(it, state.locked) }
         UnlockedApps(state, apps, change)
 
         Tile {

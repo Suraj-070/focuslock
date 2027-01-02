@@ -58,6 +58,9 @@ object Extras {
             ?.let { java.time.Duration.between(now, it).toMinutes() }
     }
 
+    /** The build number in a release tag like "build-12", or null. */
+    fun buildOf(tag: String): Int? = tag.removePrefix("build-").takeIf { tag.startsWith("build-") }?.toIntOrNull()
+
     /** The hour with the largest total, or null if there is nothing yet. */
     fun topHour(maps: List<Map<String, Int>>): Int? {
         val totals = IntArray(24)

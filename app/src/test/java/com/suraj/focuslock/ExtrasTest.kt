@@ -28,6 +28,12 @@ class ExtrasTest {
         assertNull(Extras.nextStart(Schedule(setOf(1), 11 * 60, 12 * 60, on = false), monday))
     }
 
+    @Test fun releaseTagsGiveTheBuildNumber() {
+        assertEquals(12, Extras.buildOf("build-12"))
+        assertNull(Extras.buildOf("v3.2"))
+        assertNull(Extras.buildOf("12"))
+    }
+
     @Test fun topHourAddsAcrossDays() {
         assertEquals(9, Extras.topHour(listOf(mapOf("9" to 20, "14" to 30), mapOf("9" to 25))))
         assertNull(Extras.topHour(listOf(emptyMap())))

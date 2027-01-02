@@ -1,6 +1,6 @@
 # FocusLock
 
-A free, offline Android app blocker (Android 10 and newer). No ads, accounts or internet permission.
+A free, offline Android app blocker (Android 10 and newer). No ads or accounts. The internet is only used to fetch updates from GitHub releases.
 
 ## Run it
 1. Unzip, then open the `FocusLock` folder in Android Studio and wait for Gradle sync (needs internet the first time).
