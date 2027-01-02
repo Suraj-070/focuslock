@@ -13,7 +13,7 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 3
-        versionName = "3.5"
+        versionName = "3.6"
     }
     // The key comes from GitHub secrets and is never stored in the repository.
     val keystore = System.getenv("KEYSTORE_FILE")

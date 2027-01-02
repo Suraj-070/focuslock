@@ -124,7 +124,7 @@ class BlockScreen(
         val reasons = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            addView(label("Why? This opens only this app for ${Store.UNLOCK_MINUTES} minutes and resets your streak.", 14f))
+            addView(label("Why? Only this app opens, until the block ends or you lock it again. Your streak resets.", 14f))
             val list = this
             listOf("Urgent message", "Work or study", "Something important", "Just bored").forEach { why ->
                 addView(pill(why, Color.argb(40, 255, 255, 255), Color.WHITE).apply {

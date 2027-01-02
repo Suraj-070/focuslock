@@ -61,6 +61,26 @@ object Rules {
         return null
     }
 
+    /**
+     * How long an emergency unlock lasts: until everything blocking [pkg] right now would have ended.
+     * The next session, schedule or day blocks it again.
+     */
+    fun openUntil(pkg: String, state: State, now: Long, usedToday: () -> Long): Long {
+        val zone = ZoneId.systemDefault()
+        val time = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), zone)
+        val midnight = time.toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val ends = mutableListOf<Long>()
+        // The whole session, not just this round, so the next round does not lock the app again.
+        if (state.sessionEnd > now && pkg in state.profiles[state.sessionProfile].orEmpty()) {
+            ends.add(state.sessionEnd)
+        }
+        state.schedules.filter { it.isActive(time) && pkg in state.appsOf(it) }
+            .forEach { ends.add(it.endsAt(time)) }
+        val limit = state.limits[pkg]?.plus(state.bonus)
+        if (limit != null && usedToday() >= limit * 60_000L) ends.add(midnight)
+        return ends.maxOrNull() ?: midnight
+    }
+
     /** Sessions alternate focus and break, starting and ending with focus. Lengths are minutes. */
     fun phase(now: Long, start: Long, end: Long, focus: Int, rest: Int, rounds: Int): Phase {
         if (rounds <= 1 || focus <= 0 || rest <= 0) return Phase(false, 1, end)

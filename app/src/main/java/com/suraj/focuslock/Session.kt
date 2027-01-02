@@ -35,6 +35,10 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import android.text.format.DateFormat
+import androidx.compose.ui.platform.LocalContext
+import java.time.LocalDate
+import java.util.Date
 
 /** A round dial: drag around it to set the minutes. */
 @Composable
@@ -302,12 +306,14 @@ fun UnlockedApps(state: State, apps: List<AppInfo>, change: Change) {
     val now = System.currentTimeMillis()
     val open = state.unlocked.filterValues { it > now }.toList()
     if (open.isEmpty()) return
+    val clock = DateFormat.getTimeFormat(LocalContext.current)
+    val midnight = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
     Group {
         open.forEachIndexed { i, (pkg, until) ->
             val app = apps.firstOrNull { it.pkg == pkg }
             ListRow(
                 "${app?.name ?: pkg} is unlocked",
-                "Locks again in ${(until - now + 59_999) / 60_000} min",
+                if (until == midnight) "Open for the rest of today" else "Open until ${clock.format(Date(until))}",
                 leading = { AppIcon(app, 32) },
                 last = i == open.lastIndex,
             ) {
@@ -366,7 +372,7 @@ private fun UnlockDialog(
                 } else if (chosen == null) {
                     Text(
                         if (picked.isEmpty()) "This ends your session and resets your streak."
-                        else "Only this app opens, for ${Store.UNLOCK_MINUTES} minutes. Your streak resets."
+                        else "Only this app opens, until the block ends or you lock it again. Your streak resets."
                     )
                     listOf("Urgent message", "Work or study", "Something important", "Just bored").forEach { why ->
                         Pill(why, Modifier.fillMaxWidth(), selected = false) {

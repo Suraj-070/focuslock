@@ -33,7 +33,7 @@ To share an APK: Build > Build App Bundle(s) / APK(s) > Build APK(s).
 
 ## Extras
 - Profiles (Study, Work, Sleep), each with its own app list.
-- Emergency unlock on the block screen: ends the timer, opens that app for 15 minutes and resets the streak.
+- Emergency unlock on the block screen: ends the timer, opens that app until the block ends or you lock it again, and resets the streak.
 - Quick Settings tile: starts a session with your last profile and length.
 - Block screen with your name, message, countdown and sound.
 

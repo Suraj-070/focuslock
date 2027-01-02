@@ -7,6 +7,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 class Store(context: Context) {
+    private val app = context.applicationContext
     private val p = context.applicationContext.getSharedPreferences("focus", Context.MODE_PRIVATE)
 
     fun state(): State {
@@ -77,7 +78,8 @@ class Store(context: Context) {
     fun setSound(sound: String) = p.edit().putString("sound", sound).apply()
 
     /**
-     * With [pkg], opens just that app for a while and leaves the session running for the others.
+     * With [pkg], opens just that app until its block ends or it is locked again by hand,
+     * and leaves the session running for the others.
      * Without it, ends the session. Either way the streak is reset.
      */
     fun emergencyUnlock(pkg: String?, reason: String) {
@@ -90,7 +92,8 @@ class Store(context: Context) {
         }
         if (pkg != null) {
             val map = JSONObject(p.getString("unlocked", "{}")!!)
-            map.put(pkg, System.currentTimeMillis() + UNLOCK_MINUTES * 60_000L)
+            val now = System.currentTimeMillis()
+            map.put(pkg, Rules.openUntil(pkg, state(), now) { Usage(app).millisToday(pkg) })
             p.edit().putString("unlocked", map.toString()).apply()
         }
         p.edit().putInt("streak", 0).remove("lastDay")
@@ -395,7 +398,6 @@ class Store(context: Context) {
     }
 
     companion object {
-        const val UNLOCK_MINUTES = 15
         const val PASS_MINUTES = 5
     }
 }

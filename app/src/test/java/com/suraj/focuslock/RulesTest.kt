@@ -61,6 +61,15 @@ class RulesTest {
         assertNotNull(Rules.block("video", s, now + 60_000) { 0 })
     }
 
+    @Test fun unlockLastsUntilEveryCurrentBlockEnds() {
+        val session = state(sessionEnd = now + 3_600_000)
+        assertEquals(now + 3_600_000, Rules.openUntil("video", session, now) { 0 })
+        val both = state(sessionEnd = now + 60_000, schedules = listOf(Schedule(setOf(1), 9 * 60, 12 * 60)))
+        assertEquals(millis(monday(12)), Rules.openUntil("video", both, now) { 0 })
+        val limit = state(limits = mapOf("game" to 15))
+        assertEquals(millis(monday(0).plusDays(1)), Rules.openUntil("game", limit, now) { 15 * 60_000L })
+    }
+
     @Test fun dailyLimitBlocksOnceUsedUp() {
         val s = state(limits = mapOf("game" to 15))
         assertNull(Rules.block("game", s, now) { 14 * 60_000L })
