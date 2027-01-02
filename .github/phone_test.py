@@ -29,12 +29,21 @@ def nodes():
     return []
 
 
+def label(n):
+    return (n.get("text") or n.get("content-desc") or "").strip()
+
+
 def find(text):
-    for n in nodes():
-        if text.lower() in (n.get("text", "") + " " + n.get("content-desc", "")).lower():
-            x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
-            return (x1 + x2) // 2, (y1 + y2) // 2
-    return None
+    """The middle of the element with exactly this label, or else one containing it."""
+    all_nodes = nodes()
+    wanted = text.lower()
+    match = [n for n in all_nodes if label(n).lower() == wanted] or [
+        n for n in all_nodes if wanted in label(n).lower()
+    ]
+    if not match:
+        return None
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", match[0].get("bounds")))
+    return (x1 + x2) // 2, (y1 + y2) // 2
 
 
 def shot(name):
@@ -47,6 +56,7 @@ def fail(message):
     with open("screens/log.txt", "wb") as f:
         f.write(adb("logcat", "-d", "-t", "600"))
     print("FAILED:", message)
+    print("On screen:", [label(n) for n in nodes() if label(n)])
     print(sh("logcat -d -b crash"))
     sys.exit(1)
 
