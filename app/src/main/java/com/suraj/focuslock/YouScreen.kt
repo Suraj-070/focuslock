@@ -1,5 +1,6 @@
 package com.suraj.focuslock
 
+import androidx.compose.foundation.ScrollState
 import android.app.DatePickerDialog
 import android.app.StatusBarManager
 import android.app.TimePickerDialog
@@ -50,12 +51,20 @@ Questions: github.com/Suraj-070/focuslock/issues"""
 private val dayNames = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 @Composable
-fun YouScreen(modifier: Modifier, state: State, change: Change) {
-    var page by remember { mutableStateOf("") }
-    BackHandler(page.isNotEmpty()) { page = "" }
+fun YouScreen(
+    modifier: Modifier,
+    state: State,
+    apps: List<AppInfo>,
+    page: String,
+    open: (String) -> Unit,
+    change: Change,
+) {
+    BackHandler(page.isNotEmpty()) { open("") }
+    val top = rememberScrollState()
+    val inner = remember(page) { ScrollState(0) }
 
     Column(
-        modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+        modifier.verticalScroll(if (page.isEmpty()) top else inner).padding(horizontal = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (page.isEmpty()) {
@@ -63,51 +72,54 @@ fun YouScreen(modifier: Modifier, state: State, change: Change) {
             Group {
                 ListRow(
                     "My progress",
-                    "Streak ${state.streak} days, ${Analytics.duration(state.focusMinutes)} focused",
+                    "Weekly report. Streak ${state.streak} days, ${Analytics.duration(state.focusMinutes)} focused",
                     leading = { IconSquare(R.drawable.ic_insights, Color(0xFF30D158)) },
-                    onClick = { page = "My progress" },
+                    onClick = { open("My progress") },
                 )
                 ListRow(
                     "Schedules",
                     "${state.schedules.count { it.on }} on",
                     leading = { IconSquare(R.drawable.ic_moon, Color(0xFF5E5CE6)) },
-                    onClick = { page = "Schedules" },
+                    onClick = { open("Schedules") },
                 )
                 ListRow(
                     "Appearance and icon",
                     leading = { IconSquare(R.drawable.ic_today, Color(0xFF0A84FF)) },
-                    onClick = { page = "Appearance" },
+                    onClick = { open("Appearance") },
                 )
                 ListRow(
                     "Strict and unlock rules",
                     leading = { IconSquare(R.drawable.ic_lock, Color(0xFF8E8E93)) },
-                    onClick = { page = "Rules" },
+                    onClick = { open("Rules") },
                 )
                 ListRow(
                     "Block screen",
                     "Your name, message and sound",
                     leading = { IconSquare(R.drawable.ic_stop, Color(0xFFFF2D55)) },
-                    onClick = { page = "Block screen" },
+                    onClick = { open("Block screen") },
                 )
                 ListRow(
                     "Blocker health",
                     "Check that blocking works",
                     leading = { IconSquare(R.drawable.ic_plus, Color(0xFF30B0C7)) },
-                    onClick = { page = "Blocker health" },
+                    onClick = { open("Blocker health") },
                 )
                 ListRow(
                     "More",
                     "Goal, countdown, backup and updates",
                     leading = { IconSquare(R.drawable.ic_flame, Color(0xFFFF9500)) },
                     last = true,
-                    onClick = { page = "More" },
+                    onClick = { open("More") },
                 )
             }
         } else {
-            TextButton(onClick = { page = "" }) { Text("‹ You") }
+            TextButton(onClick = { open("") }) { Text("‹ You") }
             Heading(page)
             when (page) {
-                "My progress" -> Progress(state)
+                "My progress" -> {
+                    WeekReport(state, apps, change)
+                    Progress(state)
+                }
                 "Blocker health" -> HealthScreen(state)
                 "Schedules" -> Schedules(state, change)
                 "Appearance" -> Appearance(state, change)
@@ -126,6 +138,37 @@ private fun plant(minutes: Int) = when {
     minutes < 45 -> "🌿"
     minutes < 90 -> "🌻"
     else -> "🌳"
+}
+
+@Composable
+private fun WeekReport(state: State, apps: List<AppInfo>, change: Change) {
+    val report = Extras.report(state.month, LocalDate.now().toEpochDay(), state.goal)
+    val app = apps.firstOrNull { it.pkg == report.topApp }
+    Tile {
+        Label("Last 7 days")
+        Big("${Analytics.duration(report.minutes)} focused")
+        val difference = report.minutes - report.before
+        Text(
+            when {
+                report.before == 0 -> "Next week you'll see how this compares."
+                difference >= 0 -> "${Analytics.duration(difference)} more than the week before."
+                else -> "${Analytics.duration(-difference)} less than the week before."
+            },
+            color = if (report.before > 0 && difference >= 0) Good else Muted,
+        )
+        Text("Goal reached on ${report.daysAtGoal} of 7 days.")
+        if (app != null) Text("You tried to open ${app.name} most: ${report.tries} times.")
+
+        val hour = report.weakHour
+        if (app != null && hour != null) {
+            val start = hour * 60
+            if (state.schedules.none { app.pkg in it.apps && it.start == start }) {
+                OutlinedButton(onClick = {
+                    change { addAppLock(app.pkg, "${app.name} lock", start, (hour + 2) % 24 * 60) }
+                }) { Text("Lock ${app.name} from ${clock(start)} daily") }
+            }
+        }
+    }
 }
 
 @Composable
@@ -330,6 +373,16 @@ private fun More(state: State, change: Change) {
     }
 
     var counting by remember { mutableStateOf(false) }
+    var autoAt by remember { mutableStateOf(Backup.lastAuto(context)) }
+    val automatic = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            context.contentResolver.takePersistableUriPermission(
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+            Backup.setAuto(context, uri)
+            autoAt = Backup.lastAuto(context)
+        }
+    }
     val scope = rememberCoroutineScope()
     var found by remember { mutableStateOf<Update?>(null) }
     val canRestore = !state.locked && !state.sessionActive
@@ -344,6 +397,22 @@ private fun More(state: State, change: Change) {
             } ?: "An exam or deadline",
             onClick = { counting = true },
         )
+        ListRow(
+            "Weekly automatic backup",
+            when {
+                autoAt == null -> "Keeps one file up to date"
+                Backup.autoFailed(context) -> "Last save failed. Turn off and on again."
+                else -> "On"
+            },
+        ) {
+            Toggle(autoAt != null, description = "Weekly automatic backup") { on ->
+                if (on) automatic.launch("focuslock-auto-backup.json")
+                else {
+                    Backup.setAuto(context, null)
+                    autoAt = null
+                }
+            }
+        }
         ListRow("Back up", "Save settings and history to a file", onClick = { save.launch("focuslock-backup.json") })
         ListRow(
             "Restore",
@@ -448,7 +517,6 @@ private fun PersonalCard(state: State, change: Change) {
     }
 
     Tile {
-        Label("Block screen")
         OutlinedTextField(
             value = name,
             onValueChange = { name = it.take(30); change { setPersonal(name, message) } },
@@ -462,17 +530,23 @@ private fun PersonalCard(state: State, change: Change) {
             label = { Text("Your motivation message") },
             modifier = Modifier.fillMaxWidth(),
         )
-        Text("Sound")
-        Choices(
-            listOf("womp" to "Womp womp", "boing" to "Boing", "alarm" to "Alarm", "none" to "Silent"),
-            state.sound,
-        ) { change { setSound(it) } }
-        OutlinedButton(onClick = { picker.launch(arrayOf("audio/*")) }) {
-            Text(if (state.sound.startsWith("content:")) "Own sound selected" else "Pick your own sound")
+    }
+
+    Label("Sound")
+    Group {
+        listOf("womp" to "Womp womp", "boing" to "Boing", "alarm" to "Alarm", "none" to "Silent")
+            .forEach { (key, title) ->
+                ListRow(title, onClick = { change { setSound(key) } }) {
+                    if (state.sound == key) Text("✓", color = Accented)
+                }
+            }
+        ListRow("Your own sound", last = true, onClick = { picker.launch(arrayOf("audio/*")) }) {
+            Text(if (state.sound.startsWith("content:")) "✓" else "›", color = Accented)
         }
-        if (Build.VERSION.SDK_INT >= 33) {
-            TextButton(onClick = { addTile(context) }) { Text("Add Quick Settings tile") }
-        }
+    }
+
+    if (Build.VERSION.SDK_INT >= 33) Group {
+        ListRow("Add Quick Settings tile", last = true, onClick = { addTile(context) })
     }
 }
 

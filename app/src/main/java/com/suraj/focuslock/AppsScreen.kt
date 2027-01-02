@@ -54,6 +54,9 @@ fun AppsScreen(modifier: Modifier, state: State, apps: List<AppInfo>, change: Ch
                 )
             }
         }
+        if (apps.isEmpty()) item {
+            Box(Modifier.fillMaxWidth().padding(48.dp), Alignment.Center) { CircularProgressIndicator() }
+        }
         groups.forEach { (category, list) ->
             item(key = "head-$category") {
                 Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {

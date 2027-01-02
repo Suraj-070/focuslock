@@ -1,5 +1,6 @@
 package com.suraj.focuslock
 
+import android.content.Intent
 import android.app.AppOpsManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
@@ -12,19 +13,27 @@ import java.time.ZoneId
 class Usage(private val context: Context) {
     private val manager = context.getSystemService(UsageStatsManager::class.java)
     private var lastQuery = System.currentTimeMillis() - 3_600_000L
-    private var current: String? = null
+    private val visible = Visible(
+        context.packageManager
+            .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
+            .map { it.activityInfo.packageName }
+            .toSet()
+    )
 
-    /** The app most recently brought to the front. */
-    fun foregroundApp(): String? {
+    /** The apps on screen, the most recently opened first. */
+    fun visibleApps(): List<String> {
         val now = System.currentTimeMillis()
         val events = manager.queryEvents(lastQuery - 2_000L, now)
         val e = UsageEvents.Event()
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
-            if (e.eventType == UsageEvents.Event.ACTIVITY_RESUMED) current = e.packageName
+            when (e.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> visible.resume(e.packageName, e.className ?: "")
+                UsageEvents.Event.ACTIVITY_PAUSED -> visible.pause(e.packageName, e.className ?: "")
+            }
         }
         lastQuery = now
-        return current
+        return visible.apps()
     }
 
     fun millisToday(pkg: String): Long {

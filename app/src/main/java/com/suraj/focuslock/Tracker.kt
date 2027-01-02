@@ -95,6 +95,7 @@ class TrackerJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         Thread {
             runCatching { Tracker.capture(this) }
+            runCatching { Backup.auto(this) }
             FocusWidget.update(this)
             jobFinished(params, false)
         }.start()

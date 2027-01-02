@@ -8,6 +8,27 @@ import java.time.ZoneId
 data class Phase(val rest: Boolean, val round: Int, val endsAt: Long)
 
 /** The blocking and streak decisions, kept free of Android code so they can be tested. */
+/**
+ * Which apps are on screen. With split screen or floating windows there can be more than one.
+ * Going to the home screen forgets the rest, so a missed event cannot leave a block stuck.
+ */
+class Visible(private val home: Set<String>) {
+    private val resumed = mutableSetOf<Pair<String, String>>()
+    private var last: String? = null
+
+    fun resume(pkg: String, activity: String) {
+        if (pkg in home) resumed.clear() else resumed.add(pkg to activity)
+        last = pkg
+    }
+
+    fun pause(pkg: String, activity: String) {
+        resumed.remove(pkg to activity)
+    }
+
+    /** The newest app first, then any others still showing. */
+    fun apps(): List<String> = (listOfNotNull(last) + resumed.map { it.first }).distinct()
+}
+
 object Rules {
     fun block(
         pkg: String,

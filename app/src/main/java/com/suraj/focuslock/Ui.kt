@@ -1,5 +1,8 @@
 package com.suraj.focuslock
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
@@ -47,6 +50,8 @@ private val tabs = listOf(
 
 typealias Change = (Store.() -> Unit) -> Unit
 
+private data class Snapshot(val state: State, val minute: Long, val active: Boolean, val scheduled: Boolean)
+
 /** Room at the bottom of each tab, so the floating bar never hides anything. */
 val TabBarSpace = 96.dp
 
@@ -55,14 +60,25 @@ fun FocusApp(resumes: Int, wasStopped: Boolean) {
     val context = LocalContext.current
     val store = remember { Store(context) }
     var revision by remember { mutableIntStateOf(0) }
-    var tick by remember { mutableIntStateOf(0) }
     var tab by remember { mutableIntStateOf(0) }
     var detail by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
     var minimised by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
-
-    val state = remember(revision, tick, resumes) { store.state() }
+    // Read every second, but the screen is only redrawn when something is different.
+    fun take(): Snapshot {
+        val now = store.state()
+        return Snapshot(now, System.currentTimeMillis() / 60_000, now.sessionActive, now.scheduleActive)
+    }
+    var snapshot by remember { mutableStateOf(take()) }
+    LaunchedEffect(resumes) {
+        while (true) {
+            snapshot = take()
+            delay(1000)
+        }
+    }
+    val state = snapshot.state
+    var youPage by rememberSaveable { mutableStateOf("") }
+    val saved = rememberSaveableStateHolder()
     val apps by produceState(emptyList<AppInfo>(), resumes) {
         value = withContext(Dispatchers.IO) { Apps.load(context) }
     }
@@ -76,6 +92,7 @@ fun FocusApp(resumes: Int, wasStopped: Boolean) {
     val usual = remember(revision, resumes) { store.suggestion() }
     val change: Change = { action ->
         store.action()
+        snapshot = take()
         revision++
         BlockerService.sync(context)
         FocusWidget.update(context)
@@ -95,7 +112,9 @@ fun FocusApp(resumes: Int, wasStopped: Boolean) {
         if (!state.onboarded) {
             Onboarding(resumes, apps, change)
         } else Box(Modifier.fillMaxSize()) {
-            val modifier = Modifier.fillMaxSize().statusBarsPadding()
+            val modifier = Modifier.fillMaxSize().statusBarsPadding().imePadding()
+            // The bar hides while typing, so it never covers the field.
+            val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
             val screen: Any = detail ?: tab
             AnimatedContent(
                 targetState = screen,
@@ -105,22 +124,28 @@ fun FocusApp(resumes: Int, wasStopped: Boolean) {
                 },
                 label = "screen",
             ) { target ->
-                when (target) {
+                saved.SaveableStateProvider(target) { when (target) {
                     is String -> AppDetail(
                         modifier, state, history, target, apps.firstOrNull { it.pkg == target }, change,
                     ) { detail = null }
                     0 -> TodayScreen(
                         modifier, state, apps, usual, update, resumes, wasStopped, change,
                         chooseApps = { tab = 2 },
+                        report = { youPage = "My progress"; tab = 3 },
                     ) {
                         if (state.sessionActive) minimised = false else creating = true
                     }
                     1 -> InsightsScreen(modifier, state, history, apps, change, open)
                     2 -> AppsScreen(modifier, state, apps, change)
-                    else -> YouScreen(modifier, state, change)
-                }
+                    else -> YouScreen(modifier, state, apps, youPage, { youPage = it }, change)
+                } }
             }
-            NavBar(tab, Modifier.align(Alignment.BottomCenter)) { tab = it; detail = null }
+            if (!typing) NavBar(tab, Modifier.align(Alignment.BottomCenter)) {
+                // Tapping the tab you are on goes back to its first page.
+                if (it == tab) youPage = ""
+                tab = it
+                detail = null
+            }
 
             AnimatedVisibility(
                 creating && !state.sessionActive,
@@ -130,7 +155,7 @@ fun FocusApp(resumes: Int, wasStopped: Boolean) {
                 NewSession(state, Usage.ready(context), change) { creating = false }
             }
             AnimatedVisibility(running, enter = fadeIn(), exit = fadeOut()) {
-                RunningScreen(state, apps, tick, change) { minimised = true }
+                RunningScreen(state, apps, change) { minimised = true }
             }
             if (state.celebrate > 0) Celebration(state.celebrate) { change { dismissCelebration() } }
         }
@@ -173,6 +198,7 @@ private fun TodayScreen(
     wasStopped: Boolean,
     change: Change,
     chooseApps: () -> Unit,
+    report: () -> Unit,
     start: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -272,6 +298,9 @@ private fun TodayScreen(
                 if (days == 0L) "${it.name} is today" else "${it.name} in $days days"
             },
         )
+        if (today.dayOfWeek == java.time.DayOfWeek.MONDAY && state.sessions > 0) {
+            TextButton(onClick = report, modifier = Modifier.fillMaxWidth()) { Text("See your weekly report") }
+        }
         coming.forEach {
             Text(it, Modifier.fillMaxWidth(), color = Muted, textAlign = TextAlign.Center)
         }

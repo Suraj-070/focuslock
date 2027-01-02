@@ -1,5 +1,7 @@
 package com.suraj.focuslock
 
+import android.os.SystemClock
+import android.content.SharedPreferences
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -59,6 +61,7 @@ class BlockerService : Service() {
             },
         )
         essential = Apps.essential(this)
+        getSharedPreferences("focus", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(changed)
         goForeground()
         registerReceiver(screenReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
@@ -74,19 +77,34 @@ class BlockerService : Service() {
     }
 
     private fun check(): Boolean {
-        val state = store.state()
+        val state = currentState()
         if (!state.needsService || !Usage.ready(this)) {
             if (state.needsService) warnPermissionLost()
             screen.hide()
             stopSelf()
             return false
         }
-        val pkg = usage.foregroundApp()
-        val block = if (pkg == null || pkg in essential) null
-        else Rules.block(pkg, state) { usedToday(pkg) }
-        if (pkg == null || block == null) screen.hide()
-        else if (screen.show(pkg, block, state)) store.addAttempt(pkg)
+        val found = usage.visibleApps().asSequence()
+            .filter { it !in essential }
+            .mapNotNull { pkg -> Rules.block(pkg, state) { usedToday(pkg) }?.let { pkg to it } }
+            .firstOrNull()
+        if (found == null) screen.hide()
+        else if (screen.show(found.first, found.second, state)) store.addAttempt(found.first)
         return true
+    }
+
+    // Reading every setting three times a second wastes battery, so keep it for a second.
+    private var cached: State? = null
+    private var cachedAt = 0L
+    private val changed = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> cached = null }
+
+    private fun currentState(): State {
+        val now = SystemClock.elapsedRealtime()
+        cached?.let { if (now - cachedAt < 1_000) return it }
+        return store.state().also {
+            cached = it
+            cachedAt = now
+        }
     }
 
     private fun usedToday(pkg: String): Long {
@@ -145,6 +163,7 @@ class BlockerService : Service() {
         running = false
         handler.removeCallbacks(loop)
         unregisterReceiver(screenReceiver)
+        getSharedPreferences("focus", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(changed)
         screen.hide()
         super.onDestroy()
     }

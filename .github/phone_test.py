@@ -42,7 +42,8 @@ def find(text):
     ]
     if not match:
         return None
-    x1, y1, x2, y2 = map(int, re.findall(r"\d+", match[0].get("bounds")))
+    # The tab bar comes after the headings, so a tab name means the last match.
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", match[-1].get("bounds")))
     return (x1 + x2) // 2, (y1 + y2) // 2
 
 
@@ -102,6 +103,11 @@ for command in (
 ):
     sh(command)
 
+launch(PKG)
+expect("Welcome to FocusLock")
+shot("00-setup")
+sh(f"am force-stop {PKG}")
+
 # Skip first-run setup and block two apps.
 settings = f"""<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
@@ -129,6 +135,14 @@ for number, page in enumerate(
     time.sleep(1)
     sh("input swipe 540 900 540 1800 300")
     time.sleep(1)
+
+# Each tab keeps its own page: tapping You again goes back to its first one.
+tap("Schedules")
+tap("Today")
+tap("You")
+expect("New schedule")
+tap("You")
+expect("Blocker health")
 
 tap("Today")
 tap("Start focusing")

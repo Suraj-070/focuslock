@@ -12,6 +12,16 @@ data class Usual(val profile: String, val start: Int, val minutes: Int) {
     val key get() = "$profile@${start / 60}"
 }
 
+/** The last seven days beside the seven before. */
+data class Report(
+    val minutes: Int,
+    val before: Int,
+    val daysAtGoal: Int,
+    val topApp: String?,
+    val tries: Int,
+    val weakHour: Int?,
+)
+
 data class Accent(val key: String, val name: String, val argb: Long, val level: Int)
 
 val accents = listOf(
@@ -88,6 +98,22 @@ object Extras {
         if (best.isEmpty()) return null
         fun middle(values: List<Int>) = values.sorted()[values.size / 2]
         return Usual(best.first().profile, middle(best.map { it.minute }) / 15 * 15, middle(best.map { it.minutes }))
+    }
+
+    fun report(logs: List<DayLog>, today: Long, goal: Int): Report {
+        val week = logs.filter { today - it.day in 0..6 }
+        val top = week.flatMap { it.apps.entries }
+            .groupBy({ it.key }, { it.value })
+            .mapValues { it.value.sum() }
+            .maxByOrNull { it.value }
+        return Report(
+            week.sumOf { it.minutes },
+            logs.filter { today - it.day in 7..13 }.sumOf { it.minutes },
+            week.count { it.minutes >= goal },
+            top?.key,
+            top?.value ?: 0,
+            topHour(week.map { it.hours }),
+        )
     }
 
     /** The hour with the largest total, or null if there is nothing yet. */

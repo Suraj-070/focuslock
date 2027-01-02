@@ -49,6 +49,27 @@ class ExtrasTest {
         assertNull(Extras.usual(history.mapIndexed { i, s -> if (i == 0) s.copy(profile = "Study") else s }, 4))
     }
 
+    @Test fun reportComparesTwoWeeks() {
+        val logs = listOf(
+            DayLog(20, minutes = 30),
+            DayLog(27, minutes = 60, apps = mapOf("a" to 2), hours = mapOf("21" to 2)),
+            DayLog(28, minutes = 20, apps = mapOf("a" to 1, "b" to 2), hours = mapOf("9" to 1)),
+        )
+        assertEquals(Report(80, 30, 1, "a", 3, 21), Extras.report(logs, 28, 60))
+    }
+
+    @Test fun splitScreenKeepsBothApps() {
+        val visible = Visible(setOf("home"))
+        visible.resume("blocked", "A")
+        visible.resume("notes", "B")
+        assertEquals(listOf("notes", "blocked"), visible.apps())
+        visible.pause("blocked", "A")
+        assertEquals(listOf("notes"), visible.apps())
+        visible.resume("blocked", "A")
+        visible.resume("home", "H")
+        assertEquals(listOf("home"), visible.apps())
+    }
+
     @Test fun topHourAddsAcrossDays() {
         assertEquals(9, Extras.topHour(listOf(mapOf("9" to 20, "14" to 30), mapOf("9" to 25))))
         assertNull(Extras.topHour(listOf(emptyMap())))

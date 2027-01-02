@@ -1,7 +1,5 @@
 package com.suraj.focuslock
 
-import android.Manifest
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -15,9 +13,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= 33) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        }
         setContent { FocusApp(resumes.intValue, wasStopped.value) }
     }
 
@@ -31,6 +26,7 @@ class MainActivity : ComponentActivity() {
         BlockerService.sync(this)
         Tracker.schedule(this)
         Watchdog.schedule(this)
+        Thread { Backup.auto(applicationContext) }.start()
         FocusWidget.update(this)
     }
 }

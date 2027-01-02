@@ -210,7 +210,14 @@ fun NewSession(state: State, allowed: Boolean, change: Change, close: () -> Unit
 
 /** The dark screen with the glowing ring while a session runs. */
 @Composable
-fun RunningScreen(state: State, apps: List<AppInfo>, tick: Int, change: Change, minimise: () -> Unit) {
+fun RunningScreen(state: State, apps: List<AppInfo>, change: Change, minimise: () -> Unit) {
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(1000)
+            tick++
+        }
+    }
     var confirmUnlock by remember { mutableStateOf(false) }
     val phase = remember(tick, state.sessionEnd) { state.phase() }
     val now = System.currentTimeMillis()

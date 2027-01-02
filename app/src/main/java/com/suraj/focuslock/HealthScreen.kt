@@ -66,6 +66,18 @@ fun HealthScreen(state: State) {
         }
     }
 
+    // A small floating video can't be closed by another app, so it has to be switched off.
+    Group {
+        ListRow(
+            "Picture-in-picture",
+            "Turn it off for apps you block, such as YouTube",
+            last = true,
+            onClick = {
+                runCatching { context.startActivity(Intent("android.settings.PICTURE_IN_PICTURE_SETTINGS")) }
+            },
+        )
+    }
+
     var crash by remember { mutableStateOf(Crash.read(context)) }
     val report = crash
     Group {
