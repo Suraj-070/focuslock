@@ -90,6 +90,12 @@ fun YouScreen(modifier: Modifier, state: State, change: Change) {
                     onClick = { page = "Block screen" },
                 )
                 ListRow(
+                    "Blocker health",
+                    "Check that blocking works",
+                    leading = { IconSquare(R.drawable.ic_plus, Color(0xFF30B0C7)) },
+                    onClick = { page = "Blocker health" },
+                )
+                ListRow(
                     "More",
                     "Goal, countdown, backup and updates",
                     leading = { IconSquare(R.drawable.ic_flame, Color(0xFFFF9500)) },
@@ -102,6 +108,7 @@ fun YouScreen(modifier: Modifier, state: State, change: Change) {
             Heading(page)
             when (page) {
                 "My progress" -> Progress(state)
+                "Blocker health" -> HealthScreen(state)
                 "Schedules" -> Schedules(state, change)
                 "Appearance" -> Appearance(state, change)
                 "Rules" -> UnlockRules(state, change)
@@ -164,6 +171,58 @@ private fun Progress(state: State) {
 
 @Composable
 private fun Schedules(state: State, change: Change) {
+    var adding by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<Int?>(null) }
+
+    fun add(schedule: Schedule) = change { setSchedules(state.schedules + schedule) }
+
+    if (state.schedules.isEmpty()) Text("Schedules block apps at the same time each week.", color = Muted)
+    else Group {
+        state.schedules.forEachIndexed { i, s ->
+            ListRow(
+                "${clock(s.start)} to ${clock(s.end)}",
+                s.label.ifBlank { s.profile } + " · " +
+                    if (s.days.size == 7) "Every day" else s.days.sorted().joinToString(" ") { dayNames[it - 1] },
+                last = i == state.schedules.lastIndex,
+                onClick = { if (!state.locked) deleting = i },
+            ) {
+                Toggle(s.on, !(s.on && state.locked), "Schedule on") { on ->
+                    change { setSchedules(state.schedules.mapIndexed { j, x -> if (j == i) x.copy(on = on) else x }) }
+                }
+            }
+        }
+    }
+
+    PrimaryButton("New schedule") { adding = true }
+    if (state.schedules.none { it.label == "Bedtime" }) Group {
+        ListRow(
+            "Add bedtime",
+            "Sleep apps, 22:30 to 06:30 every night",
+            leading = { IconSquare(R.drawable.ic_moon, Color(0xFF5E5CE6)) },
+            last = true,
+            onClick = { add(Schedule((1..7).toSet(), 22 * 60 + 30, 6 * 60 + 30, profile = "Sleep", label = "Bedtime")) },
+        )
+    }
+
+    if (adding) NewSchedule({ adding = false }) { add(it); adding = false }
+
+    deleting?.let { i ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete this schedule?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    change { setSchedules(state.schedules.filterIndexed { j, _ -> j != i }) }
+                    deleting = null
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } },
+        )
+    }
+}
+
+@Composable
+private fun NewSchedule(close: () -> Unit, add: (Schedule) -> Unit) {
     val context = LocalContext.current
     var days by remember { mutableStateOf(setOf(1, 2, 3, 4, 5)) }
     var start by remember { mutableIntStateOf(9 * 60) }
@@ -173,60 +232,40 @@ private fun Schedules(state: State, change: Change) {
     fun pick(current: Int, done: (Int) -> Unit) =
         TimePickerDialog(context, { _, h, m -> done(h * 60 + m) }, current / 60, current % 60, true).show()
 
-    fun add(schedule: Schedule) = change { setSchedules(state.schedules + schedule) }
-
-    Tile {
-        Label("New schedule")
-        @OptIn(ExperimentalLayoutApi::class)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            dayNames.forEachIndexed { i, name ->
-                val day = i + 1
-                FilterChip(
-                    selected = day in days,
-                    onClick = { days = if (day in days) days - day else days + day },
-                    label = { Text(name) },
-                )
-            }
-        }
-        Choices(profileNames.map { it to it }, profile) { profile = it }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = { pick(start) { start = it } }) { Text("From ${clock(start)}") }
-            OutlinedButton(onClick = { pick(end) { end = it } }) { Text("To ${clock(end)}") }
-        }
-        Button(
-            onClick = { add(Schedule(days, start, end, profile = profile)) },
-            enabled = days.isNotEmpty() && start != end,
-        ) { Text("Add schedule") }
-    }
-
-    if (state.schedules.none { it.label == "Bedtime" }) Tile(color = Color(0xFF4B47D6)) {
-        Label("Bedtime mode")
-        Text("Locks your Sleep apps from 22:30 to 06:30 every night.")
-        Button(
-            onClick = { add(Schedule((1..7).toSet(), 22 * 60 + 30, 6 * 60 + 30, profile = "Sleep", label = "Bedtime")) },
-            colors = ButtonDefaults.buttonColors(Color.White, Color(0xFF1C1650)),
-        ) { Text("Turn on bedtime") }
-        if (state.profiles["Sleep"].isNullOrEmpty()) Text("Also tick some apps for Sleep in the Apps tab.")
-    }
-
-    state.schedules.forEachIndexed { i, s ->
-        Tile {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(s.label.ifBlank { s.profile }, style = MaterialTheme.typography.titleMedium)
-                    Text("${clock(s.start)} to ${clock(s.end)}")
-                    Text(s.days.sorted().joinToString(" ") { dayNames[it - 1] })
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("New schedule") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    dayNames.forEachIndexed { i, name ->
+                        val day = i + 1
+                        FilterChip(
+                            selected = day in days,
+                            onClick = { days = if (day in days) days - day else days + day },
+                            label = { Text(name) },
+                        )
+                    }
                 }
-                Toggle(s.on, !(s.on && state.locked), "Schedule on") { on ->
-                    change { setSchedules(state.schedules.mapIndexed { j, x -> if (j == i) x.copy(on = on) else x }) }
+                Segmented(profileNames.map { it to it }, profile) { profile = it }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(onClick = { pick(start) { start = it } }) { Text("From ${clock(start)}") }
+                    OutlinedButton(onClick = { pick(end) { end = it } }) { Text("To ${clock(end)}") }
                 }
             }
+        },
+        confirmButton = {
             TextButton(
-                onClick = { change { setSchedules(state.schedules.filterIndexed { j, _ -> j != i }) } },
-                enabled = !state.locked,
-            ) { Text("Delete") }
-        }
-    }
+                onClick = { add(Schedule(days, start, end, profile = profile)) },
+                enabled = days.isNotEmpty() && start != end,
+            ) { Text("Add") }
+        },
+        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -290,55 +329,73 @@ private fun More(state: State, change: Change) {
         Segmented(listOf(30 to "30 min", 60 to "1 h", 120 to "2 h", 240 to "4 h"), state.goal) { change { setGoal(it) } }
     }
 
-    Tile {
-        Label("Exam or deadline countdown")
-        OutlinedTextField(
-            value = examName,
-            onValueChange = { examName = it.take(30) },
-            label = { Text("Name") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+    var counting by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var found by remember { mutableStateOf<Update?>(null) }
+    val canRestore = !state.locked && !state.sessionActive
+
+    found?.let { UpdateCard(it, state.locked) }
+
+    Group {
+        ListRow(
+            "Countdown",
+            state.exam?.let {
+                "${it.name}, ${LocalDate.ofEpochDay(it.day).format(DateTimeFormatter.ofPattern("d MMMM"))}"
+            } ?: "An exam or deadline",
+            onClick = { counting = true },
         )
-        state.exam?.let { Text("${it.name}: ${LocalDate.ofEpochDay(it.day).format(DateTimeFormatter.ofPattern("d MMMM yyyy"))}") }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
+        ListRow("Back up", "Save settings and history to a file", onClick = { save.launch("focuslock-backup.json") })
+        ListRow(
+            "Restore",
+            if (canRestore) "Bring back a saved file" else "Available when you are not focusing",
+            last = true,
+            onClick = if (canRestore) ({ load.launch(arrayOf("*/*")) }) else null,
+        )
+    }
+
+    Group {
+        ListRow("Check for updates", onClick = {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching { Updates.latest(context) } }
+                found = result.getOrNull()
+                if (result.isFailure) say("Could not check. Are you online?")
+                else if (found == null) say("You have the newest version")
+            }
+        })
+        ListRow("Privacy policy", onClick = { privacy = true })
+        ListRow("Run setup again", last = true, onClick = { change { setOnboarded(false) } })
+    }
+
+    if (counting) AlertDialog(
+        onDismissRequest = { counting = false },
+        title = { Text("Countdown") },
+        text = {
+            OutlinedTextField(
+                value = examName,
+                onValueChange = { examName = it.take(30) },
+                label = { Text("Name") },
+                singleLine = true,
+            )
+        },
+        confirmButton = {
+            TextButton(
                 onClick = {
                     val now = LocalDate.now()
                     DatePickerDialog(context, { _, y, m, d ->
                         change { setExam(Exam(examName.trim(), LocalDate.of(y, m + 1, d).toEpochDay())) }
+                        counting = false
                     }, now.year, now.monthValue - 1, now.dayOfMonth).show()
                 },
                 enabled = examName.isNotBlank(),
             ) { Text("Pick date") }
-            if (state.exam != null) TextButton(onClick = { change { setExam(null) }; examName = "" }) { Text("Remove") }
-        }
-    }
-
-    Tile {
-        Label("Backup")
-        Text("Save your settings and history to a file, or bring them back.")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { save.launch("focuslock-backup.json") }) { Text("Back up") }
-            OutlinedButton(
-                onClick = { load.launch(arrayOf("*/*")) },
-                enabled = !state.locked && !state.sessionActive,
-            ) { Text("Restore") }
-        }
-    }
-
-    val scope = rememberCoroutineScope()
-    var found by remember { mutableStateOf<Update?>(null) }
-    found?.let { UpdateCard(it, state.locked) }
-    TextButton(onClick = {
-        scope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { Updates.latest(context) } }
-            found = result.getOrNull()
-            if (result.isFailure) say("Could not check. Are you online?")
-            else if (found == null) say("You have the newest version")
-        }
-    }) { Text("Check for updates") }
-    TextButton(onClick = { privacy = true }) { Text("Privacy policy") }
-    TextButton(onClick = { change { setOnboarded(false) } }) { Text("Run setup again") }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                if (state.exam != null) { change { setExam(null) }; examName = "" }
+                counting = false
+            }) { Text(if (state.exam != null) "Remove" else "Cancel") }
+        },
+    )
 
     if (privacy) AlertDialog(
         onDismissRequest = { privacy = false },

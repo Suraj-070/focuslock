@@ -34,6 +34,21 @@ class ExtrasTest {
         assertNull(Extras.buildOf("12"))
     }
 
+    @Test fun usualNeedsThreeDifferentDays() {
+        val two = listOf(Started(10, 1260, "Study", 25), Started(10, 1270, "Study", 25), Started(11, 1250, "Study", 50))
+        assertNull(Extras.usual(two, 12))
+        val usual = Extras.usual(two + Started(12, 1285, "Study", 25), 12)
+        assertEquals(Usual("Study", 1260, 25), usual)
+    }
+
+    @Test fun usualIgnoresOldAndOtherProfiles() {
+        val history = listOf(
+            Started(1, 600, "Work", 30), Started(2, 600, "Work", 30), Started(3, 600, "Work", 30),
+        )
+        assertNull(Extras.usual(history, 30))
+        assertNull(Extras.usual(history.mapIndexed { i, s -> if (i == 0) s.copy(profile = "Study") else s }, 4))
+    }
+
     @Test fun topHourAddsAcrossDays() {
         assertEquals(9, Extras.topHour(listOf(mapOf("9" to 20, "14" to 30), mapOf("9" to 25))))
         assertNull(Extras.topHour(listOf(emptyMap())))

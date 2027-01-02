@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
         }
         BlockerService.sync(this)
         Tracker.schedule(this)
+        Watchdog.schedule(this)
         FocusWidget.update(this)
     }
 }

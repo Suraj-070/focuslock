@@ -118,8 +118,45 @@ class Store(context: Context) {
             .putString("task", task)
             .putString("sessionProfile", p.getString("profile", "Study")!!)
             .remove("unlocked").remove("broken")
+            .putString("started", remember(minutes).toString())
             .apply()
     }
+
+    /** The list of started sessions with this one added. Two weeks are enough. */
+    private fun remember(minutes: Int): JSONArray {
+        val today = LocalDate.now().toEpochDay()
+        val time = LocalDateTime.now()
+        val kept = JSONArray()
+        started().filter { today - it.day in 0..13 }.takeLast(59).forEach {
+            kept.put(JSONArray().put(it.day).put(it.minute).put(it.profile).put(it.minutes))
+        }
+        return kept.put(
+            JSONArray().put(today).put(time.hour * 60 + time.minute)
+                .put(p.getString("profile", "Study")!!).put(minutes)
+        )
+    }
+
+    private fun started(): List<Started> {
+        val all = JSONArray(p.getString("started", "[]")!!)
+        return (0 until all.length()).map {
+            val a = all.getJSONArray(it)
+            Started(a.getLong(0), a.getInt(1), a.getString(2), a.getInt(3))
+        }
+    }
+
+    /** A habit worth suggesting: not dismissed, not already a schedule, and with apps to block. */
+    fun suggestion(): Usual? {
+        val usual = Extras.usual(started(), LocalDate.now().toEpochDay()) ?: return null
+        val covered = readSchedules().any {
+            it.on && it.profile == usual.profile && Math.abs(it.start - usual.start) <= 60
+        }
+        return usual.takeIf {
+            !covered && it.key !in p.getStringSet("dismissed", emptySet())!! && readProfile(it.profile).isNotEmpty()
+        }
+    }
+
+    fun dismiss(key: String) =
+        p.edit().putStringSet("dismissed", p.getStringSet("dismissed", emptySet())!! + key).apply()
 
     fun stopSession(broken: Boolean = false) = finish(System.currentTimeMillis(), broken)
 

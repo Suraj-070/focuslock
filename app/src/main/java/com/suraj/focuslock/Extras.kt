@@ -4,6 +4,14 @@ package com.suraj.focuslock
 data class Preset(val name: String, val focus: Int, val rest: Int, val rounds: Int)
 
 /** A colour theme and the level that unlocks it. */
+/** A session that was started: when, with which profile and for how long. */
+data class Started(val day: Long, val minute: Int, val profile: String, val minutes: Int)
+
+/** "You usually focus around [start]". Times are minutes after midnight. */
+data class Usual(val profile: String, val start: Int, val minutes: Int) {
+    val key get() = "$profile@${start / 60}"
+}
+
 data class Accent(val key: String, val name: String, val argb: Long, val level: Int)
 
 val accents = listOf(
@@ -60,6 +68,27 @@ object Extras {
 
     /** The build number in a release tag like "build-12", or null. */
     fun buildOf(tag: String): Int? = tag.removePrefix("build-").takeIf { tag.startsWith("build-") }?.toIntOrNull()
+
+    /**
+     * The habit with the most days behind it: the same profile started within an hour of the
+     * same time on at least three different days of the last fourteen. Null if there is none.
+     */
+    fun usual(history: List<Started>, today: Long): Usual? {
+        val recent = history.filter { today - it.day in 0..13 }
+        var best: List<Started> = emptyList()
+        var days = 2
+        for (centre in recent) {
+            val near = recent.filter { it.profile == centre.profile && Math.abs(it.minute - centre.minute) <= 60 }
+            val count = near.map { it.day }.distinct().size
+            if (count > days) {
+                days = count
+                best = near
+            }
+        }
+        if (best.isEmpty()) return null
+        fun middle(values: List<Int>) = values.sorted()[values.size / 2]
+        return Usual(best.first().profile, middle(best.map { it.minute }) / 15 * 15, middle(best.map { it.minutes }))
+    }
 
     /** The hour with the largest total, or null if there is nothing yet. */
     fun topHour(maps: List<Map<String, Int>>): Int? {

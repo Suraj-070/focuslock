@@ -73,6 +73,7 @@ fun FocusApp(resumes: Int, wasStopped: Boolean) {
     val update by produceState<Update?>(null) {
         value = withContext(Dispatchers.IO) { runCatching { Updates.latest(context) }.getOrNull() }
     }
+    val usual = remember(revision, resumes) { store.suggestion() }
     val change: Change = { action ->
         store.action()
         revision++
@@ -108,7 +109,10 @@ fun FocusApp(resumes: Int, wasStopped: Boolean) {
                     is String -> AppDetail(
                         modifier, state, history, target, apps.firstOrNull { it.pkg == target }, change,
                     ) { detail = null }
-                    0 -> TodayScreen(modifier, state, apps, update, resumes, wasStopped, change) {
+                    0 -> TodayScreen(
+                        modifier, state, apps, usual, update, resumes, wasStopped, change,
+                        chooseApps = { tab = 2 },
+                    ) {
                         if (state.sessionActive) minimised = false else creating = true
                     }
                     1 -> InsightsScreen(modifier, state, history, apps, change, open)
@@ -163,10 +167,12 @@ private fun TodayScreen(
     modifier: Modifier,
     state: State,
     apps: List<AppInfo>,
+    usual: Usual?,
     update: Update?,
     resumes: Int,
     wasStopped: Boolean,
     change: Change,
+    chooseApps: () -> Unit,
     start: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -248,7 +254,14 @@ private fun TodayScreen(
             }
         }
 
-        PrimaryButton(if (state.sessionActive) "Show running session" else "Start focusing", onClick = start)
+        if (usual != null && usageOk && overlayOk && !state.sessionActive) UsualCard(usual, state, apps, change)
+
+        if (state.blocked.isEmpty() && !state.sessionActive) {
+            Text("Nothing is blocked yet.", Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            PrimaryButton("Choose apps to block", onClick = chooseApps)
+        } else {
+            PrimaryButton(if (state.sessionActive) "Show running session" else "Start focusing", onClick = start)
+        }
 
         val coming = listOfNotNull(
             next?.let {
@@ -263,6 +276,37 @@ private fun TodayScreen(
             Text(it, Modifier.fillMaxWidth(), color = Muted, textAlign = TextAlign.Center)
         }
         Spacer(Modifier.height(TabBarSpace))
+    }
+}
+
+/** Offers the habit as a one-tap session or a daily schedule. */
+@Composable
+private fun UsualCard(usual: Usual, state: State, apps: List<AppInfo>, change: Change) {
+    val names = apps.filter { it.pkg in state.profiles[usual.profile].orEmpty() }.map { it.name }
+    Tile {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("You usually focus around ${clock(usual.start)}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = { change { dismiss(usual.key) } }) { Text("Hide") }
+        }
+        Text(
+            "${usual.profile}, ${usual.minutes} min" +
+                if (names.isEmpty()) "" else " · " + names.take(2).joinToString() +
+                    if (names.size > 2) " and ${names.size - 2} more" else "",
+            color = Muted,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { change { setProfile(usual.profile); startSession(usual.minutes) } }) { Text("Start now") }
+            OutlinedButton(onClick = {
+                change {
+                    setSchedules(
+                        state.schedules + Schedule(
+                            (1..7).toSet(), usual.start, (usual.start + usual.minutes) % (24 * 60),
+                            profile = usual.profile,
+                        )
+                    )
+                }
+            }) { Text("Every day") }
+        }
     }
 }
 
